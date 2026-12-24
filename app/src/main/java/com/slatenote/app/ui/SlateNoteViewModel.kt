@@ -1,0 +1,750 @@
+package com.slatenote.app.ui
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.slatenote.app.SlateNoteApp
+import com.slatenote.app.ink.ActiveStroke
+import com.slatenote.app.ink.BrushFactory
+import com.slatenote.app.ink.LassoSelectionState
+import com.slatenote.app.model.CoverStyle
+import com.slatenote.app.model.EditorTool
+import com.slatenote.app.model.EraserMode
+import com.slatenote.app.model.FolderItem
+import com.slatenote.app.model.LibraryDestination
+import com.slatenote.app.model.LibrarySnapshot
+import com.slatenote.app.model.LibrarySortOrder
+import com.slatenote.app.model.NoteImageItem
+import com.slatenote.app.model.NotePageData
+import com.slatenote.app.model.NoteTextBox
+import com.slatenote.app.model.NotebookSummary
+import com.slatenote.app.model.PageSizePreset
+import com.slatenote.app.model.PaperColor
+import com.slatenote.app.model.PaperTemplate
+import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PenWorkspaceConfig
+import com.slatenote.app.model.ShapeKind
+import com.slatenote.app.model.StylusButtonAction
+import com.slatenote.app.pdf.PdfDocumentController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+data class SlateNoteUiState(
+    val isInitialized: Boolean = false,
+    val library: LibrarySnapshot = LibrarySnapshot(),
+    val config: PenWorkspaceConfig = PenWorkspaceConfig(),
+    val destination: LibraryDestination = LibraryDestination.ALL_DOCUMENTS,
+    val currentFolderId: String? = null,
+    val sortOrder: LibrarySortOrder = LibrarySortOrder.RECENT,
+    val isGridView: Boolean = true,
+    val searchQuery: String = "",
+    val searchMatchedNotebookIds: Set<String> = emptySet(),
+
+    // Editor state
+    val openNotebook: NotebookSummary? = null,
+    val openPages: List<NotePageData> = emptyList(),
+    val currentPageIndex: Int = 0,
+    val activeTool: EditorTool = EditorTool.PEN,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val zoom: Float = 1f,
+    val lassoSelection: LassoSelectionState = LassoSelectionState(),
+    val selectedTextBox: NoteTextBox? = null,
+    val selectedImage: NoteImageItem? = null,
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null
+) {
+    val currentPage: NotePageData?
+        get() = openPages.getOrNull(currentPageIndex)
+}
+
+class SlateNoteViewModel(application: Application) : AndroidViewModel(application) {
+
+    val repository = (application as SlateNoteApp).repository
+
+    private val _uiState = MutableStateFlow(SlateNoteUiState())
+    val uiState: StateFlow<SlateNoteUiState> = _uiState.asStateFlow()
+
+    private var saveDebounceJob: Job? = null
+    private var searchJob: Job? = null
+    private val dirtyPageIds = mutableSetOf<String>()
+
+    init {
+        viewModelScope.launch {
+            repository.initialize()
+            _uiState.update { it.copy(isInitialized = true) }
+        }
+        viewModelScope.launch {
+            repository.libraryFlow.collect { lib ->
+                _uiState.update { state ->
+                    val updatedOpen = state.openNotebook?.let { cur ->
+                        lib.notebooks.find { it.id == cur.id } ?: cur
+                    }
+                    state.copy(library = lib, openNotebook = updatedOpen)
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.configFlow.collect { cfg ->
+                _uiState.update { it.copy(config = cfg) }
+            }
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun setDestination(dest: LibraryDestination) {
+        _uiState.update {
+            it.copy(
+                destination = dest,
+                currentFolderId = if (dest == LibraryDestination.ALL_DOCUMENTS) it.currentFolderId else null
+            )
+        }
+    }
+
+    fun openFolder(folderId: String?) {
+        _uiState.update {
+            it.copy(
+                destination = LibraryDestination.ALL_DOCUMENTS,
+                currentFolderId = folderId
+            )
+        }
+    }
+
+    fun setSortOrder(order: LibrarySortOrder) {
+        _uiState.update { it.copy(sortOrder = order) }
+    }
+
+    fun toggleGridView() {
+        _uiState.update { it.copy(isGridView = !it.isGridView) }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _uiState.update { it.copy(searchMatchedNotebookIds = emptySet()) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(180)
+            val matched = repository.searchTextContent(query)
+            _uiState.update { it.copy(searchMatchedNotebookIds = matched) }
+        }
+    }
+
+    fun createFolder(name: String, colorArgb: Long = 0xFF0284C7) {
+        viewModelScope.launch {
+            val parentId = _uiState.value.currentFolderId
+            repository.createFolder(name, parentId, colorArgb)
+        }
+    }
+
+    fun renameFolder(folderId: String, newName: String) {
+        viewModelScope.launch { repository.renameFolder(folderId, newName) }
+    }
+
+    fun deleteFolder(folderId: String) {
+        viewModelScope.launch {
+            if (_uiState.value.currentFolderId == folderId) {
+                _uiState.update { it.copy(currentFolderId = null) }
+            }
+            repository.deleteFolder(folderId)
+        }
+    }
+
+    fun createAndOpenNotebook(
+        title: String,
+        coverStyle: CoverStyle,
+        template: PaperTemplate,
+        paperColor: PaperColor,
+        pageSize: PageSizePreset
+    ) {
+        viewModelScope.launch {
+            val folderId = _uiState.value.currentFolderId
+            val summary = repository.createNotebook(
+                title = title,
+                folderId = folderId,
+                coverStyle = coverStyle,
+                template = template,
+                paperColor = paperColor,
+                pageSize = pageSize
+            )
+            openNotebook(summary.id)
+        }
+    }
+
+    fun quickCreateNote() {
+        val count = _uiState.value.library.notebooks.count { !it.trashed } + 1
+        createAndOpenNotebook(
+            title = "Quick Note $count",
+            coverStyle = CoverStyle.SAGE_BOTANICAL,
+            template = PaperTemplate.RULED,
+            paperColor = PaperColor.IVORY,
+            pageSize = PageSizePreset.A4_PORTRAIT
+        )
+    }
+
+    fun renameNotebook(notebookId: String, newTitle: String) {
+        val clean = newTitle.trim().ifBlank { return }
+        viewModelScope.launch {
+            repository.updateNotebookSummary(notebookId) {
+                it.copy(title = clean, updatedAt = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun toggleStarNotebook(notebookId: String) {
+        viewModelScope.launch {
+            repository.updateNotebookSummary(notebookId) { it.copy(starred = !it.starred) }
+        }
+    }
+
+    fun moveNotebookToFolder(notebookId: String, targetFolderId: String?) {
+        viewModelScope.launch {
+            repository.updateNotebookSummary(notebookId) {
+                it.copy(folderId = targetFolderId, updatedAt = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun trashNotebook(notebookId: String) {
+        viewModelScope.launch {
+            repository.updateNotebookSummary(notebookId) {
+                it.copy(trashed = true, updatedAt = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun restoreNotebook(notebookId: String) {
+        viewModelScope.launch {
+            repository.updateNotebookSummary(notebookId) {
+                it.copy(trashed = false, updatedAt = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun duplicateNotebook(notebookId: String) {
+        viewModelScope.launch {
+            repository.duplicateNotebook(notebookId)
+            _uiState.update { it.copy(statusMessage = "Notebook duplicated") }
+        }
+    }
+
+    fun deleteNotebookPermanently(notebookId: String) {
+        viewModelScope.launch {
+            repository.deleteNotebookPermanently(notebookId)
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            repository.emptyTrash()
+            _uiState.update { it.copy(statusMessage = "Trash emptied") }
+        }
+    }
+
+    fun openNotebook(notebookId: String) {
+        viewModelScope.launch {
+            flushPendingSaves()
+            val loaded = repository.loadNotebook(notebookId) ?: return@launch
+            _uiState.update {
+                it.copy(
+                    openNotebook = loaded.first,
+                    openPages = loaded.second,
+                    currentPageIndex = 0,
+                    activeTool = EditorTool.PEN,
+                    canUndo = false,
+                    canRedo = false,
+                    lassoSelection = LassoSelectionState(),
+                    selectedTextBox = null,
+                    selectedImage = null
+                )
+            }
+        }
+    }
+
+    fun closeNotebook() {
+        viewModelScope.launch {
+            flushPendingSaves()
+            _uiState.update {
+                it.copy(
+                    openNotebook = null,
+                    openPages = emptyList(),
+                    currentPageIndex = 0,
+                    lassoSelection = LassoSelectionState(),
+                    selectedTextBox = null,
+                    selectedImage = null
+                )
+            }
+        }
+    }
+
+    fun selectPage(index: Int) {
+        val pages = _uiState.value.openPages
+        if (index !in pages.indices || index == _uiState.value.currentPageIndex) return
+        viewModelScope.launch {
+            flushPendingSaves()
+            _uiState.update {
+                it.copy(
+                    currentPageIndex = index,
+                    canUndo = false,
+                    canRedo = false,
+                    lassoSelection = LassoSelectionState(),
+                    selectedTextBox = null,
+                    selectedImage = null
+                )
+            }
+        }
+    }
+
+    fun addPage(
+        template: PaperTemplate? = null,
+        paperColor: PaperColor? = null,
+        insertAfterCurrent: Boolean = true
+    ) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pages = _uiState.value.openPages
+        val cur = pages.getOrNull(_uiState.value.currentPageIndex)
+        val newPage = NotePageData(
+            width = nb.pageSize.width,
+            height = nb.pageSize.height,
+            template = template ?: cur?.template ?: nb.defaultTemplate,
+            paperColor = paperColor ?: cur?.paperColor ?: nb.defaultPaperColor
+        )
+        val insertIdx = if (insertAfterCurrent) {
+            (_uiState.value.currentPageIndex + 1).coerceAtMost(pages.size)
+        } else {
+            pages.size
+        }
+        val nextPages = pages.toMutableList().apply { add(insertIdx, newPage) }
+            .mapIndexed { idx, p -> p.copy(pageNumber = idx + 1) }
+
+        viewModelScope.launch {
+            flushPendingSaves()
+            repository.saveNotebookPagesOrderAndCreateMissing(nb.id, nextPages)
+            _uiState.update {
+                it.copy(
+                    openPages = nextPages,
+                    currentPageIndex = insertIdx,
+                    canUndo = false,
+                    canRedo = false,
+                    lassoSelection = LassoSelectionState()
+                )
+            }
+        }
+    }
+
+    fun duplicatePage(index: Int) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pages = _uiState.value.openPages
+        val src = pages.getOrNull(index) ?: return
+        val copyPage = src.copy(
+            id = UUID.randomUUID().toString(),
+            bookmarked = false
+        )
+        val insertIdx = (index + 1).coerceAtMost(pages.size)
+        val nextPages = pages.toMutableList().apply { add(insertIdx, copyPage) }
+            .mapIndexed { idx, p -> p.copy(pageNumber = idx + 1) }
+
+        viewModelScope.launch {
+            flushPendingSaves()
+            repository.saveNotebookPagesOrderAndCreateMissing(nb.id, nextPages)
+            _uiState.update {
+                it.copy(
+                    openPages = nextPages,
+                    currentPageIndex = insertIdx,
+                    statusMessage = "Page duplicated"
+                )
+            }
+        }
+    }
+
+    fun movePage(fromIndex: Int, toIndex: Int) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pages = _uiState.value.openPages
+        if (fromIndex !in pages.indices || toIndex !in pages.indices || fromIndex == toIndex) return
+        val nextPages = pages.toMutableList().apply {
+            val moved = removeAt(fromIndex)
+            add(toIndex, moved)
+        }.mapIndexed { idx, p -> p.copy(pageNumber = idx + 1) }
+
+        val curId = _uiState.value.currentPage?.id
+        val newCurIdx = nextPages.indexOfFirst { it.id == curId }.coerceAtLeast(0)
+        viewModelScope.launch {
+            flushPendingSaves()
+            repository.saveNotebookPagesOrderAndCreateMissing(nb.id, nextPages)
+            _uiState.update { it.copy(openPages = nextPages, currentPageIndex = newCurIdx) }
+        }
+    }
+
+    fun deletePage(index: Int) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pages = _uiState.value.openPages
+        if (pages.size <= 1 || index !in pages.indices) {
+            _uiState.update { it.copy(statusMessage = "A notebook needs at least one page") }
+            return
+        }
+        val nextPages = pages.toMutableList().apply { removeAt(index) }
+            .mapIndexed { idx, p -> p.copy(pageNumber = idx + 1) }
+        val nextIdx = _uiState.value.currentPageIndex.coerceIn(0, nextPages.lastIndex)
+        viewModelScope.launch {
+            flushPendingSaves()
+            repository.saveNotebookPagesOrderAndCreateMissing(nb.id, nextPages)
+            _uiState.update {
+                it.copy(
+                    openPages = nextPages,
+                    currentPageIndex = nextIdx,
+                    canUndo = false,
+                    canRedo = false,
+                    lassoSelection = LassoSelectionState()
+                )
+            }
+        }
+    }
+
+    fun updateCurrentPageStyle(template: PaperTemplate, paperColor: PaperColor) {
+        val nb = _uiState.value.openNotebook ?: return
+        val idx = _uiState.value.currentPageIndex
+        val page = _uiState.value.openPages.getOrNull(idx) ?: return
+        val updated = page.copy(template = template, paperColor = paperColor)
+        val nextPages = _uiState.value.openPages.toMutableList().apply { set(idx, updated) }
+        _uiState.update { it.copy(openPages = nextPages) }
+        viewModelScope.launch { repository.savePage(nb.id, updated) }
+    }
+
+    fun toggleBookmarkCurrentPage() {
+        val nb = _uiState.value.openNotebook ?: return
+        val idx = _uiState.value.currentPageIndex
+        val page = _uiState.value.openPages.getOrNull(idx) ?: return
+        val updated = page.copy(bookmarked = !page.bookmarked)
+        val nextPages = _uiState.value.openPages.toMutableList().apply { set(idx, updated) }
+        _uiState.update { it.copy(openPages = nextPages) }
+        viewModelScope.launch { repository.savePage(nb.id, updated) }
+    }
+
+    fun onPageContentMutated(
+        pageId: String,
+        strokes: List<ActiveStroke>,
+        textBoxes: List<NoteTextBox>,
+        images: List<NoteImageItem>
+    ) {
+        val nbId = _uiState.value.openNotebook?.id ?: return
+        val idx = _uiState.value.openPages.indexOfFirst { it.id == pageId }
+        if (idx < 0) return
+
+        val serializedStrokes = strokes.map { active ->
+            BrushFactory.encodeStroke(
+                id = active.id,
+                stroke = active.stroke,
+                penStyleOverride = active.penStyle,
+                rawColorArgbOverride = active.rawColorArgb
+            )
+        }
+        val updatedPage = _uiState.value.openPages[idx].copy(
+            strokes = serializedStrokes,
+            textBoxes = textBoxes,
+            images = images
+        )
+        val nextPages = _uiState.value.openPages.toMutableList().apply { set(idx, updatedPage) }
+        _uiState.update { it.copy(openPages = nextPages) }
+        dirtyPageIds.add(pageId)
+
+        saveDebounceJob?.cancel()
+        saveDebounceJob = viewModelScope.launch {
+            delay(450)
+            persistDirtyPages(nbId)
+        }
+    }
+
+    fun flushPendingSavesSyncAsync() {
+        viewModelScope.launch { flushPendingSaves() }
+    }
+
+    private suspend fun flushPendingSaves() {
+        saveDebounceJob?.cancel()
+        val nbId = _uiState.value.openNotebook?.id ?: return
+        persistDirtyPages(nbId)
+    }
+
+    private suspend fun persistDirtyPages(notebookId: String) {
+        if (dirtyPageIds.isEmpty()) return
+        val idsToSave = dirtyPageIds.toSet()
+        dirtyPageIds.clear()
+        val pagesById = _uiState.value.openPages.associateBy { it.id }
+        for (pid in idsToSave) {
+            val p = pagesById[pid] ?: continue
+            repository.savePage(notebookId, p)
+        }
+    }
+
+    fun setTool(tool: EditorTool) {
+        _uiState.update { it.copy(activeTool = tool) }
+    }
+
+    fun updateUndoRedo(canUndo: Boolean, canRedo: Boolean) {
+        _uiState.update { it.copy(canUndo = canUndo, canRedo = canRedo) }
+    }
+
+    fun updateZoom(zoom: Float) {
+        _uiState.update { it.copy(zoom = zoom) }
+    }
+
+    fun updateSelection(selection: LassoSelectionState) {
+        _uiState.update { it.copy(lassoSelection = selection) }
+    }
+
+    fun updateSelectedTextBox(tb: NoteTextBox?) {
+        _uiState.update { it.copy(selectedTextBox = tb) }
+    }
+
+    fun updateSelectedImage(img: NoteImageItem?) {
+        _uiState.update { it.copy(selectedImage = img) }
+    }
+
+    // Pen workspace config updaters
+    fun selectPenStyle(style: PenStyle) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(activePenStyle = style) }
+            _uiState.update { it.copy(activeTool = if (style == PenStyle.HIGHLIGHTER) EditorTool.HIGHLIGHTER else EditorTool.PEN) }
+        }
+    }
+
+    fun selectActiveColor(colorArgb: Long) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { cfg ->
+                if (_uiState.value.activeTool == EditorTool.HIGHLIGHTER) {
+                    cfg.copy(highlighterColorArgb = colorArgb)
+                } else {
+                    cfg.copy(activeColorArgb = colorArgb)
+                }
+            }
+        }
+    }
+
+    fun selectThicknessIndex(idx: Int) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(activeThicknessIndex = idx.coerceIn(0, 2)) }
+        }
+    }
+
+    fun setHighlighterSize(size: Float) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(highlighterSize = size.coerceIn(14f, 64f)) }
+        }
+    }
+
+    fun setEraserMode(mode: EraserMode) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(eraserMode = mode) }
+        }
+    }
+
+    fun setEraserRadius(radius: Float) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(eraserRadius = radius.coerceIn(10f, 64f)) }
+        }
+    }
+
+    fun setShapeKind(kind: ShapeKind) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(shapeKind = kind) }
+            _uiState.update { it.copy(activeTool = EditorTool.SHAPE) }
+        }
+    }
+
+    fun toggleStylusOnlyMode() {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(stylusOnlyMode = !it.stylusOnlyMode) }
+        }
+    }
+
+    fun setStylusButtonAction(action: StylusButtonAction) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(stylusButtonAction = action) }
+        }
+    }
+
+    fun setShowHoverCursor(show: Boolean) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(showHoverCursor = show) }
+        }
+    }
+
+    // PDF Import / Image Insert / Export / Share / Backup
+    fun importPdfFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = "Importing PDF...") }
+            try {
+                val displayName = queryDisplayName(context, uri)
+                    ?.removeSuffix(".pdf")
+                    ?.removeSuffix(".PDF")
+                    ?.ifBlank { "Imported PDF" } ?: "Imported PDF"
+                val folderId = _uiState.value.currentFolderId
+                val tempSummary = repository.createNotebook(
+                    title = displayName,
+                    folderId = folderId,
+                    coverStyle = CoverStyle.OCEAN_LINEN,
+                    template = PaperTemplate.BLANK,
+                    paperColor = PaperColor.WHITE,
+                    pageSize = PageSizePreset.A4_PORTRAIT,
+                    isPdfBacked = true
+                )
+                val pdfAssetName = "source.pdf"
+                val destFile = repository.importUriAsset(context, tempSummary.id, uri, pdfAssetName)
+                    ?: throw IllegalStateException("Could not read PDF file")
+
+                val pdfPages = PdfDocumentController.buildPagesFromPdf(destFile, pdfAssetName)
+                if (pdfPages.isEmpty()) {
+                    repository.deleteNotebookPermanently(tempSummary.id)
+                    _uiState.update { it.copy(isBusy = false, statusMessage = "PDF has no readable pages") }
+                    return@launch
+                }
+                repository.saveNotebookPagesOrderAndCreateMissing(tempSummary.id, pdfPages)
+                openNotebook(tempSummary.id)
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Imported ${pdfPages.size} PDF pages") }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = "PDF import failed: ${e.message ?: "Unknown error"}")
+                }
+            }
+        }
+    }
+
+    suspend fun importImageFromUriForOpenNotebook(context: Context, uri: Uri): Triple<String, Int, Int>? {
+        val nbId = _uiState.value.openNotebook?.id ?: return null
+        val fileName = "img_${UUID.randomUUID()}.png"
+        val file = repository.importUriAsset(context, nbId, uri, fileName) ?: return null
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, opts)
+        return Triple(fileName, opts.outWidth.coerceAtLeast(100), opts.outHeight.coerceAtLeast(100))
+    }
+
+    fun exportNotebookPdfToUri(context: Context, uri: Uri) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pages = _uiState.value.openPages
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = "Exporting PDF...") }
+            try {
+                flushPendingSaves()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    PdfDocumentController.exportNotebookToPdf(repository, nb.id, nb, pages, out)
+                }
+                _uiState.update { it.copy(isBusy = false, statusMessage = "PDF saved") }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Export failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun shareNotebookPdf(context: Context, targetNotebook: NotebookSummary? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = "Preparing PDF...") }
+            try {
+                flushPendingSaves()
+                val (nb, pages) = if (targetNotebook != null && targetNotebook.id != _uiState.value.openNotebook?.id) {
+                    repository.loadNotebook(targetNotebook.id) ?: return@launch
+                } else {
+                    val curNb = _uiState.value.openNotebook ?: return@launch
+                    curNb to _uiState.value.openPages
+                }
+                val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                val safeTitle = nb.title.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                val outFile = File(exportDir, "$safeTitle.pdf")
+                FileOutputStream(outFile).use { out ->
+                    PdfDocumentController.exportNotebookToPdf(repository, nb.id, nb, pages, out)
+                }
+                val shareUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    outFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    putExtra(Intent.EXTRA_SUBJECT, nb.title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Share ${nb.title}.pdf"))
+                _uiState.update { it.copy(isBusy = false, statusMessage = null) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Share failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun exportCurrentPagePngToUri(context: Context, uri: Uri) {
+        val nb = _uiState.value.openNotebook ?: return
+        val page = _uiState.value.currentPage ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = "Exporting PNG...") }
+            try {
+                flushPendingSaves()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    PdfDocumentController.exportPageToPng(repository, nb.id, page, out, scale = 2f)
+                }
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Page image saved") }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "PNG export failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun exportBackupZipToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = "Creating backup...") }
+            try {
+                flushPendingSaves()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    repository.exportBackupZip(out)
+                }
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Backup saved") }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Backup failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun importBackupZipFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, statusMessage = "Restoring backup...") }
+            try {
+                val count = context.contentResolver.openInputStream(uri)?.use { input ->
+                    repository.importBackupZip(input)
+                } ?: 0
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = "Restored $count new notebook(s)")
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "Restore failed: ${e.message}") }
+            }
+        }
+    }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String? {
+        return context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else {
+                null
+            }
+        }
+    }
+}
