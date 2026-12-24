@@ -2,13 +2,22 @@ package com.slatenote.app.data
 
 import com.google.common.truth.Truth.assertThat
 import com.slatenote.app.model.CoverStyle
+import com.slatenote.app.model.DocumentKind
+import com.slatenote.app.model.NoteLayer
 import com.slatenote.app.model.NotePageData
+import com.slatenote.app.model.NoteStickerItem
+import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
+import com.slatenote.app.model.OutlineNode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenStyle
 import com.slatenote.app.model.SerializedStroke
+import com.slatenote.app.model.StickerKind
+import com.slatenote.app.model.TextBlockType
+import com.slatenote.app.model.TextDocBlock
+import com.slatenote.app.model.WHITEBOARD_CANVAS_SIZE
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -135,5 +144,59 @@ class NoteRepositoryTest {
         val afterRemove = repo.loadNotebook(nb.id)!!
         assertThat(afterRemove.second.map { it.id }).containsExactly(p3.id, p2.id).inOrder()
         assertThat(File(root, "notebooks/${nb.id}/pages/${p1.id}.json").exists()).isFalse()
+    }
+
+    @Test
+    fun whiteboardTextDocLayersTapesStickersAndFolderColors_persistCleanly() = runTest {
+        val root = tempFolder.newFolder("repo_goodnotes_features")
+        val repo = NoteRepository(root)
+        repo.initialize()
+
+        val folder = repo.createFolder("Semesters", colorArgb = 0xFF059669L)
+        repo.updateFolder(folder.id) { it.copy(name = "Fall 2026", colorArgb = 0xFFD97706L) }
+        assertThat(repo.libraryFlow.first().folders.find { it.id == folder.id }?.colorArgb).isEqualTo(0xFFD97706L)
+
+        val wb = repo.createNotebook(
+            title = "Architecture Map",
+            folderId = folder.id,
+            documentKind = DocumentKind.WHITEBOARD
+        )
+        val loadedWb = repo.loadNotebook(wb.id)!!
+        assertThat(loadedWb.first.documentKind).isEqualTo(DocumentKind.WHITEBOARD)
+        assertThat(loadedWb.second.first().width).isEqualTo(WHITEBOARD_CANVAS_SIZE)
+
+        val layer2 = NoteLayer(id = "l2", name = "Answers", visible = false, locked = true)
+        val tape = NoteTapeItem(x = 200f, y = 200f, width = 180f, revealed = false, layerId = layer2.id)
+        val sticker = NoteStickerItem(kind = StickerKind.FORMULA_BOX, x = 400f, y = 400f, label = "E=mc^2")
+        repo.savePage(
+            wb.id,
+            loadedWb.second.first().copy(
+                layers = loadedWb.second.first().layers + layer2,
+                tapes = listOf(tape),
+                stickers = listOf(sticker)
+            )
+        )
+        repo.updateNotebookSummary(wb.id) {
+            it.copy(outlines = listOf(OutlineNode(title = "Core Diagram", pageId = loadedWb.second.first().id)))
+        }
+
+        assertThat(repo.searchTextContent("e=mc^2")).contains(wb.id)
+        assertThat(repo.searchTextContent("Core Diagram")).contains(wb.id)
+
+        val textDoc = repo.createNotebook(
+            title = "Meeting Minutes",
+            documentKind = DocumentKind.TEXT_DOCUMENT
+        )
+        val loadedDoc = repo.loadNotebook(textDoc.id)!!
+        repo.savePage(
+            textDoc.id,
+            loadedDoc.second.first().copy(
+                textBlocks = listOf(
+                    TextDocBlock(type = TextBlockType.H1, text = "Sprint Review"),
+                    TextDocBlock(type = TextBlockType.CHECKLIST, text = "Ship Moto Pen update", checked = true)
+                )
+            )
+        )
+        assertThat(repo.searchTextContent("Sprint Review")).contains(textDoc.id)
     }
 }

@@ -13,7 +13,9 @@ import com.slatenote.app.SlateNoteApp
 import com.slatenote.app.ink.ActiveStroke
 import com.slatenote.app.ink.BrushFactory
 import com.slatenote.app.ink.LassoSelectionState
+import com.slatenote.app.model.AudioClipItem
 import com.slatenote.app.model.CoverStyle
+import com.slatenote.app.model.DocumentKind
 import com.slatenote.app.model.EditorTool
 import com.slatenote.app.model.EraserMode
 import com.slatenote.app.model.FolderItem
@@ -21,9 +23,13 @@ import com.slatenote.app.model.LibraryDestination
 import com.slatenote.app.model.LibrarySnapshot
 import com.slatenote.app.model.LibrarySortOrder
 import com.slatenote.app.model.NoteImageItem
+import com.slatenote.app.model.NoteLayer
 import com.slatenote.app.model.NotePageData
+import com.slatenote.app.model.NoteStickerItem
+import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
 import com.slatenote.app.model.NotebookSummary
+import com.slatenote.app.model.OutlineNode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
@@ -31,7 +37,10 @@ import com.slatenote.app.model.PenStyle
 import com.slatenote.app.model.PenWorkspaceConfig
 import com.slatenote.app.model.ShapeKind
 import com.slatenote.app.model.StylusButtonAction
+import com.slatenote.app.model.TextDocBlock
+import com.slatenote.app.model.WHITEBOARD_CANVAS_SIZE
 import com.slatenote.app.pdf.PdfDocumentController
+import com.slatenote.app.ui.canvas.WhiteboardMinimapState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +62,7 @@ data class SlateNoteUiState(
     val isGridView: Boolean = true,
     val searchQuery: String = "",
     val searchMatchedNotebookIds: Set<String> = emptySet(),
+    val selectedLibraryNotebookIds: Set<String> = emptySet(),
 
     // Editor state
     val openNotebook: NotebookSummary? = null,
@@ -65,6 +75,9 @@ data class SlateNoteUiState(
     val lassoSelection: LassoSelectionState = LassoSelectionState(),
     val selectedTextBox: NoteTextBox? = null,
     val selectedImage: NoteImageItem? = null,
+    val selectedSticker: NoteStickerItem? = null,
+    val selectedTape: NoteTapeItem? = null,
+    val minimapState: WhiteboardMinimapState? = null,
     val isBusy: Boolean = false,
     val statusMessage: String? = null
 ) {
@@ -109,11 +122,16 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun showMessage(msg: String) {
+        _uiState.update { it.copy(statusMessage = msg) }
+    }
+
     fun setDestination(dest: LibraryDestination) {
         _uiState.update {
             it.copy(
                 destination = dest,
-                currentFolderId = if (dest == LibraryDestination.ALL_DOCUMENTS) it.currentFolderId else null
+                currentFolderId = if (dest == LibraryDestination.ALL_DOCUMENTS) it.currentFolderId else null,
+                selectedLibraryNotebookIds = emptySet()
             )
         }
     }
@@ -122,7 +140,8 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 destination = LibraryDestination.ALL_DOCUMENTS,
-                currentFolderId = folderId
+                currentFolderId = folderId,
+                selectedLibraryNotebookIds = emptySet()
             )
         }
     }
@@ -133,6 +152,54 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun toggleGridView() {
         _uiState.update { it.copy(isGridView = !it.isGridView) }
+    }
+
+    fun toggleLibrarySelection(notebookId: String) {
+        _uiState.update { s ->
+            val next = if (notebookId in s.selectedLibraryNotebookIds) {
+                s.selectedLibraryNotebookIds - notebookId
+            } else {
+                s.selectedLibraryNotebookIds + notebookId
+            }
+            s.copy(selectedLibraryNotebookIds = next)
+        }
+    }
+
+    fun clearLibrarySelection() {
+        _uiState.update { it.copy(selectedLibraryNotebookIds = emptySet()) }
+    }
+
+    fun batchMoveSelectedNotebooks(targetFolderId: String?) {
+        val ids = _uiState.value.selectedLibraryNotebookIds
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            ids.forEach { id ->
+                repository.updateNotebookSummary(id) { it.copy(folderId = targetFolderId, updatedAt = now) }
+            }
+            _uiState.update { it.copy(selectedLibraryNotebookIds = emptySet(), statusMessage = "Moved ${ids.size} item(s)") }
+        }
+    }
+
+    fun batchTrashSelectedNotebooks() {
+        val ids = _uiState.value.selectedLibraryNotebookIds
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            ids.forEach { id ->
+                repository.updateNotebookSummary(id) { it.copy(trashed = true, updatedAt = now) }
+            }
+            _uiState.update { it.copy(selectedLibraryNotebookIds = emptySet(), statusMessage = "Moved ${ids.size} item(s) to Trash") }
+        }
+    }
+
+    fun batchDeleteSelectedForever() {
+        val ids = _uiState.value.selectedLibraryNotebookIds
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { repository.deleteNotebookPermanently(it) }
+            _uiState.update { it.copy(selectedLibraryNotebookIds = emptySet(), statusMessage = "Deleted ${ids.size} item(s)") }
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -160,6 +227,19 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { repository.renameFolder(folderId, newName) }
     }
 
+    fun recolorFolder(folderId: String, colorArgb: Long) {
+        viewModelScope.launch {
+            repository.updateFolder(folderId) { it.copy(colorArgb = colorArgb) }
+        }
+    }
+
+    fun updateFolder(folderId: String, name: String, colorArgb: Long) {
+        val clean = name.trim().ifBlank { return }
+        viewModelScope.launch {
+            repository.updateFolder(folderId) { it.copy(name = clean, colorArgb = colorArgb) }
+        }
+    }
+
     fun deleteFolder(folderId: String) {
         viewModelScope.launch {
             if (_uiState.value.currentFolderId == folderId) {
@@ -171,16 +251,18 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun createAndOpenNotebook(
         title: String,
-        coverStyle: CoverStyle,
-        template: PaperTemplate,
-        paperColor: PaperColor,
-        pageSize: PageSizePreset
+        documentKind: DocumentKind = DocumentKind.NOTEBOOK,
+        coverStyle: CoverStyle = CoverStyle.MIDNIGHT_SLATE,
+        template: PaperTemplate = PaperTemplate.RULED,
+        paperColor: PaperColor = PaperColor.IVORY,
+        pageSize: PageSizePreset = PageSizePreset.A4_PORTRAIT
     ) {
         viewModelScope.launch {
             val folderId = _uiState.value.currentFolderId
             val summary = repository.createNotebook(
                 title = title,
                 folderId = folderId,
+                documentKind = documentKind,
                 coverStyle = coverStyle,
                 template = template,
                 paperColor = paperColor,
@@ -194,11 +276,67 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         val count = _uiState.value.library.notebooks.count { !it.trashed } + 1
         createAndOpenNotebook(
             title = "Quick Note $count",
+            documentKind = DocumentKind.NOTEBOOK,
             coverStyle = CoverStyle.SAGE_BOTANICAL,
             template = PaperTemplate.RULED,
             paperColor = PaperColor.IVORY,
             pageSize = PageSizePreset.A4_PORTRAIT
         )
+    }
+
+    fun quickCreateWhiteboard() {
+        val count = _uiState.value.library.notebooks.count { !it.trashed && it.documentKind == DocumentKind.WHITEBOARD } + 1
+        createAndOpenNotebook(
+            title = "Whiteboard $count",
+            documentKind = DocumentKind.WHITEBOARD,
+            coverStyle = CoverStyle.OCEAN_LINEN,
+            template = PaperTemplate.WHITEBOARD_DOTS,
+            paperColor = PaperColor.WHITE,
+            pageSize = PageSizePreset.TABLET_WIDE
+        )
+    }
+
+    fun quickCreateTextDocument() {
+        val count = _uiState.value.library.notebooks.count { !it.trashed && it.documentKind == DocumentKind.TEXT_DOCUMENT } + 1
+        createAndOpenNotebook(
+            title = "Document $count",
+            documentKind = DocumentKind.TEXT_DOCUMENT,
+            coverStyle = CoverStyle.GRAPHITE_PRO,
+            template = PaperTemplate.BLANK,
+            paperColor = PaperColor.WHITE,
+            pageSize = PageSizePreset.A4_PORTRAIT
+        )
+    }
+
+    fun convertCurrentNotebookToWhiteboard() {
+        val nb = _uiState.value.openNotebook ?: return
+        val curPage = _uiState.value.currentPage ?: return
+        if (nb.documentKind == DocumentKind.WHITEBOARD) return
+        viewModelScope.launch {
+            flushPendingSaves()
+            val offsetX = (WHITEBOARD_CANVAS_SIZE - curPage.width) * 0.5f
+            val offsetY = (WHITEBOARD_CANVAS_SIZE - curPage.height) * 0.5f
+            val wbPage = curPage.copy(
+                width = WHITEBOARD_CANVAS_SIZE,
+                height = WHITEBOARD_CANVAS_SIZE,
+                template = PaperTemplate.WHITEBOARD_DOTS,
+                textBoxes = curPage.textBoxes.map { it.copy(x = it.x + offsetX, y = it.y + offsetY) },
+                images = curPage.images.map { it.copy(x = it.x + offsetX, y = it.y + offsetY) },
+                tapes = curPage.tapes.map { it.copy(x = it.x + offsetX, y = it.y + offsetY) },
+                stickers = curPage.stickers.map { it.copy(x = it.x + offsetX, y = it.y + offsetY) }
+            )
+            val created = repository.createNotebook(
+                title = "${nb.title} (Whiteboard)",
+                folderId = nb.folderId,
+                documentKind = DocumentKind.WHITEBOARD,
+                coverStyle = nb.coverStyle,
+                template = PaperTemplate.WHITEBOARD_DOTS,
+                paperColor = curPage.paperColor,
+                initialPages = listOf(wbPage)
+            )
+            openNotebook(created.id)
+            _uiState.update { it.copy(statusMessage = "Converted page to infinite Whiteboard") }
+        }
     }
 
     fun renameNotebook(notebookId: String, newTitle: String) {
@@ -274,7 +412,10 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                     canRedo = false,
                     lassoSelection = LassoSelectionState(),
                     selectedTextBox = null,
-                    selectedImage = null
+                    selectedImage = null,
+                    selectedSticker = null,
+                    selectedTape = null,
+                    minimapState = null
                 )
             }
         }
@@ -290,7 +431,10 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                     currentPageIndex = 0,
                     lassoSelection = LassoSelectionState(),
                     selectedTextBox = null,
-                    selectedImage = null
+                    selectedImage = null,
+                    selectedSticker = null,
+                    selectedTape = null,
+                    minimapState = null
                 )
             }
         }
@@ -308,10 +452,17 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                     canRedo = false,
                     lassoSelection = LassoSelectionState(),
                     selectedTextBox = null,
-                    selectedImage = null
+                    selectedImage = null,
+                    selectedSticker = null,
+                    selectedTape = null
                 )
             }
         }
+    }
+
+    fun selectPageById(pageId: String) {
+        val idx = _uiState.value.openPages.indexOfFirst { it.id == pageId }
+        if (idx >= 0) selectPage(idx)
     }
 
     fun addPage(
@@ -323,8 +474,8 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         val pages = _uiState.value.openPages
         val cur = pages.getOrNull(_uiState.value.currentPageIndex)
         val newPage = NotePageData(
-            width = nb.pageSize.width,
-            height = nb.pageSize.height,
+            width = if (nb.documentKind == DocumentKind.WHITEBOARD) WHITEBOARD_CANVAS_SIZE else nb.pageSize.width,
+            height = if (nb.documentKind == DocumentKind.WHITEBOARD) WHITEBOARD_CANVAS_SIZE else nb.pageSize.height,
             template = template ?: cur?.template ?: nb.defaultTemplate,
             paperColor = paperColor ?: cur?.paperColor ?: nb.defaultPaperColor
         )
@@ -439,11 +590,87 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { repository.savePage(nb.id, updated) }
     }
 
+    // Outlines (multi-level collapsible table of contents)
+    fun addOutlineNode(title: String, level: Int) {
+        val nb = _uiState.value.openNotebook ?: return
+        val page = _uiState.value.currentPage ?: return
+        val clean = title.trim().ifBlank { return }
+        val node = OutlineNode(title = clean, pageId = page.id, level = level.coerceIn(0, 2))
+        viewModelScope.launch {
+            repository.updateNotebookSummary(nb.id) {
+                it.copy(outlines = it.outlines + node, updatedAt = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun toggleOutlineCollapsed(nodeId: String) {
+        val nb = _uiState.value.openNotebook ?: return
+        viewModelScope.launch {
+            repository.updateNotebookSummary(nb.id) {
+                it.copy(outlines = it.outlines.map { o -> if (o.id == nodeId) o.copy(collapsed = !o.collapsed) else o })
+            }
+        }
+    }
+
+    fun deleteOutlineNode(nodeId: String) {
+        val nb = _uiState.value.openNotebook ?: return
+        viewModelScope.launch {
+            repository.updateNotebookSummary(nb.id) {
+                it.copy(outlines = it.outlines.filterNot { o -> o.id == nodeId })
+            }
+        }
+    }
+
+    // Audio voice clips
+    fun addAudioClip(fileName: String, title: String, durationMs: Long) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pageId = _uiState.value.currentPage?.id
+        val clip = AudioClipItem(
+            fileName = fileName,
+            title = title,
+            durationMs = durationMs,
+            pageId = pageId
+        )
+        viewModelScope.launch {
+            repository.updateNotebookSummary(nb.id) {
+                it.copy(audioClips = it.audioClips + clip, updatedAt = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun deleteAudioClip(clip: AudioClipItem) {
+        val nb = _uiState.value.openNotebook ?: return
+        viewModelScope.launch {
+            repository.assetFile(nb.id, clip.fileName).delete()
+            repository.updateNotebookSummary(nb.id) {
+                it.copy(audioClips = it.audioClips.filterNot { c -> c.id == clip.id })
+            }
+        }
+    }
+
+    fun updateTextDocBlocks(blocks: List<TextDocBlock>) {
+        val nb = _uiState.value.openNotebook ?: return
+        val idx = _uiState.value.currentPageIndex
+        val page = _uiState.value.openPages.getOrNull(idx) ?: return
+        val updated = page.copy(textBlocks = blocks)
+        val nextPages = _uiState.value.openPages.toMutableList().apply { set(idx, updated) }
+        _uiState.update { it.copy(openPages = nextPages) }
+        dirtyPageIds.add(page.id)
+        saveDebounceJob?.cancel()
+        saveDebounceJob = viewModelScope.launch {
+            delay(450)
+            persistDirtyPages(nb.id)
+        }
+    }
+
     fun onPageContentMutated(
         pageId: String,
+        layers: List<NoteLayer>,
         strokes: List<ActiveStroke>,
         textBoxes: List<NoteTextBox>,
-        images: List<NoteImageItem>
+        images: List<NoteImageItem>,
+        tapes: List<NoteTapeItem>,
+        stickers: List<NoteStickerItem>
     ) {
         val nbId = _uiState.value.openNotebook?.id ?: return
         val idx = _uiState.value.openPages.indexOfFirst { it.id == pageId }
@@ -454,13 +681,17 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                 id = active.id,
                 stroke = active.stroke,
                 penStyleOverride = active.penStyle,
-                rawColorArgbOverride = active.rawColorArgb
+                rawColorArgbOverride = active.rawColorArgb,
+                layerId = active.layerId
             )
         }
         val updatedPage = _uiState.value.openPages[idx].copy(
+            layers = layers,
             strokes = serializedStrokes,
             textBoxes = textBoxes,
-            images = images
+            images = images,
+            tapes = tapes,
+            stickers = stickers
         )
         val nextPages = _uiState.value.openPages.toMutableList().apply { set(idx, updatedPage) }
         _uiState.update { it.copy(openPages = nextPages) }
@@ -518,7 +749,19 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(selectedImage = img) }
     }
 
-    // Pen workspace config updaters
+    fun updateSelectedSticker(st: NoteStickerItem?) {
+        _uiState.update { it.copy(selectedSticker = st) }
+    }
+
+    fun updateSelectedTape(tp: NoteTapeItem?) {
+        _uiState.update { it.copy(selectedTape = tp) }
+    }
+
+    fun updateMinimap(minimap: WhiteboardMinimapState?) {
+        _uiState.update { it.copy(minimapState = minimap) }
+    }
+
+    // Pen & Goodnotes Feature Config Updaters
     fun selectPenStyle(style: PenStyle) {
         viewModelScope.launch {
             repository.updateWorkspaceConfig { it.copy(activePenStyle = style) }
@@ -569,6 +812,12 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setTapeColor(colorArgb: Long) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(tapeColorArgb = colorArgb) }
+        }
+    }
+
     fun toggleStylusOnlyMode() {
         viewModelScope.launch {
             repository.updateWorkspaceConfig { it.copy(stylusOnlyMode = !it.stylusOnlyMode) }
@@ -587,6 +836,69 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun toggleRuler() {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(showRuler = !it.showRuler) }
+        }
+    }
+
+    fun updateRulerPose(cx: Float, cy: Float, angle: Float) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig {
+                it.copy(rulerCenterX = cx, rulerCenterY = cy, rulerAngleDegrees = angle)
+            }
+        }
+    }
+
+    fun setDrawAndHoldShapes(enabled: Boolean) {
+        viewModelScope.launch { repository.updateWorkspaceConfig { it.copy(drawAndHoldShapes = enabled) } }
+    }
+
+    fun setScribbleToErase(enabled: Boolean) {
+        viewModelScope.launch { repository.updateWorkspaceConfig { it.copy(scribbleToErase = enabled) } }
+    }
+
+    fun setCircleToLasso(enabled: Boolean) {
+        viewModelScope.launch { repository.updateWorkspaceConfig { it.copy(circleToLasso = enabled) } }
+    }
+
+    fun setTwoFingerTapUndo(enabled: Boolean) {
+        viewModelScope.launch { repository.updateWorkspaceConfig { it.copy(twoFingerTapUndo = enabled) } }
+    }
+
+    fun setSnapAlignmentGuides(enabled: Boolean) {
+        viewModelScope.launch { repository.updateWorkspaceConfig { it.copy(snapAlignmentGuides = enabled) } }
+    }
+
+    fun toggleToolbarToolVisibility(tool: EditorTool) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { cfg ->
+                val cur = cfg.visibleToolbarTools.toMutableList()
+                if (tool in cur) {
+                    if (cur.size > 2) cur.remove(tool)
+                } else {
+                    cur.add(tool)
+                }
+                cfg.copy(visibleToolbarTools = cur)
+            }
+        }
+    }
+
+    fun moveToolbarTool(tool: EditorTool, delta: Int) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { cfg ->
+                val cur = cfg.visibleToolbarTools.toMutableList()
+                val idx = cur.indexOf(tool)
+                val target = idx + delta
+                if (idx >= 0 && target in cur.indices) {
+                    cur.removeAt(idx)
+                    cur.add(target, tool)
+                }
+                cfg.copy(visibleToolbarTools = cur)
+            }
+        }
+    }
+
     // PDF Import / Image Insert / Export / Share / Backup
     fun importPdfFromUri(context: Context, uri: Uri) {
         viewModelScope.launch {
@@ -600,6 +912,7 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                 val tempSummary = repository.createNotebook(
                     title = displayName,
                     folderId = folderId,
+                    documentKind = DocumentKind.NOTEBOOK,
                     coverStyle = CoverStyle.OCEAN_LINEN,
                     template = PaperTemplate.BLANK,
                     paperColor = PaperColor.WHITE,
@@ -687,6 +1000,18 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(isBusy = false, statusMessage = "Share failed: ${e.message}") }
             }
         }
+    }
+
+    fun shareTextDocumentMarkdown(context: Context) {
+        val nb = _uiState.value.openNotebook ?: return
+        val pages = _uiState.value.openPages
+        val md = PdfDocumentController.exportTextDocumentToMarkdown(nb, pages)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "${nb.title}.md")
+            putExtra(Intent.EXTRA_TEXT, md)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share Markdown"))
     }
 
     fun exportCurrentPagePngToUri(context: Context, uri: Uri) {

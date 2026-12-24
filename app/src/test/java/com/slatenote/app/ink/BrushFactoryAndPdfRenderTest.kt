@@ -3,8 +3,16 @@ package com.slatenote.app.ink
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import com.google.common.truth.Truth.assertThat
+import com.slatenote.app.model.DocumentKind
+import com.slatenote.app.model.NotePageData
+import com.slatenote.app.model.NoteStickerItem
+import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
+import com.slatenote.app.model.NotebookSummary
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.StickerKind
+import com.slatenote.app.model.TextBlockType
+import com.slatenote.app.model.TextDocBlock
 import com.slatenote.app.pdf.PdfDocumentController
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,5 +57,28 @@ class BrushFactoryAndPdfRenderTest {
             )
         )
         bmp.recycle()
+    }
+
+    @Test
+    fun drawTapeAndStickerAndExportMarkdown_succeed() {
+        val bmp = Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        PdfDocumentController.drawTape(canvas, NoteTapeItem(x = 20f, y = 20f, width = 200f, revealed = false), 1f)
+        PdfDocumentController.drawTape(canvas, NoteTapeItem(x = 20f, y = 90f, width = 200f, revealed = true), 1f)
+        PdfDocumentController.drawSticker(canvas, NoteStickerItem(kind = StickerKind.STICKY_YELLOW, x = 40f, y = 180f, label = "Key Idea"))
+        bmp.recycle()
+
+        val summary = NotebookSummary(title = "Spec", documentKind = DocumentKind.TEXT_DOCUMENT)
+        val page = NotePageData(
+            textBlocks = listOf(
+                TextDocBlock(type = TextBlockType.H1, text = "Title"),
+                TextDocBlock(type = TextBlockType.CHECKLIST, text = "Task", checked = true),
+                TextDocBlock(type = TextBlockType.CALLOUT, text = "Note")
+            )
+        )
+        val md = PdfDocumentController.exportTextDocumentToMarkdown(summary, listOf(page))
+        assertThat(md).contains("# Title")
+        assertThat(md).contains("- [x] Task")
+        assertThat(md).contains("> Note")
     }
 }

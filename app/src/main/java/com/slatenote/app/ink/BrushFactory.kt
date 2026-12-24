@@ -9,6 +9,7 @@ import androidx.ink.storage.decode
 import androidx.ink.storage.encode
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInputBatch
+import com.slatenote.app.model.DEFAULT_LAYER_ID
 import com.slatenote.app.model.PenStyle
 import com.slatenote.app.model.SerializedStroke
 import java.io.ByteArrayInputStream
@@ -72,7 +73,8 @@ object BrushFactory {
         id: String = UUID.randomUUID().toString(),
         stroke: Stroke,
         penStyleOverride: PenStyle? = null,
-        rawColorArgbOverride: Long? = null
+        rawColorArgbOverride: Long? = null,
+        layerId: String = DEFAULT_LAYER_ID
     ): SerializedStroke {
         val style = penStyleOverride ?: detectPenStyle(stroke.brush)
         val baos = ByteArrayOutputStream()
@@ -85,7 +87,8 @@ object BrushFactory {
             colorArgb = color,
             size = stroke.brush.size,
             epsilon = stroke.brush.epsilon,
-            encodedInputBatchBase64 = b64
+            encodedInputBatchBase64 = b64,
+            layerId = layerId
         )
     }
 

@@ -20,8 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.slatenote.app.model.DocumentKind
 import com.slatenote.app.ui.SlateNoteViewModel
 import com.slatenote.app.ui.editor.EditorScreen
+import com.slatenote.app.ui.editor.TextDocumentScreen
 import com.slatenote.app.ui.library.LibraryScreen
 import com.slatenote.app.ui.theme.SlateNoteTheme
 
@@ -55,7 +57,11 @@ class MainActivity : ComponentActivity() {
                     if (!uiState.isInitialized) {
                         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     } else if (uiState.openNotebook != null && uiState.currentPage != null) {
-                        EditorScreen(uiState = uiState, viewModel = viewModel)
+                        if (uiState.openNotebook?.documentKind == DocumentKind.TEXT_DOCUMENT) {
+                            TextDocumentScreen(uiState = uiState, viewModel = viewModel)
+                        } else {
+                            EditorScreen(uiState = uiState, viewModel = viewModel)
+                        }
                     } else {
                         LibraryScreen(uiState = uiState, viewModel = viewModel)
                     }

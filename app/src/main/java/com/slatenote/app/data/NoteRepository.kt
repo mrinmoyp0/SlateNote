@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import com.slatenote.app.model.CoverStyle
+import com.slatenote.app.model.DocumentKind
 import com.slatenote.app.model.FolderItem
 import com.slatenote.app.model.LibrarySnapshot
 import com.slatenote.app.model.NotePageData
@@ -13,6 +14,9 @@ import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenWorkspaceConfig
+import com.slatenote.app.model.TextBlockType
+import com.slatenote.app.model.TextDocBlock
+import com.slatenote.app.model.WHITEBOARD_CANVAS_SIZE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -138,14 +142,18 @@ class NoteRepository(
     }
 
     suspend fun renameFolder(folderId: String, newName: String) {
+        val clean = newName.trim().ifBlank { return }
+        updateFolder(folderId) { it.copy(name = clean) }
+    }
+
+    suspend fun updateFolder(folderId: String, transform: (FolderItem) -> FolderItem) {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
-                val clean = newName.trim().ifBlank { return@withLock }
                 val current = loadLibraryLocked()
                 saveLibraryLocked(
                     current.copy(
                         folders = current.folders.map {
-                            if (it.id == folderId) it.copy(name = clean) else it
+                            if (it.id == folderId) transform(it) else it
                         }
                     )
                 )
@@ -188,6 +196,7 @@ class NoteRepository(
     suspend fun createNotebook(
         title: String,
         folderId: String? = null,
+        documentKind: DocumentKind = DocumentKind.NOTEBOOK,
         coverStyle: CoverStyle = CoverStyle.MIDNIGHT_SLATE,
         template: PaperTemplate = PaperTemplate.RULED,
         paperColor: PaperColor = PaperColor.IVORY,
@@ -199,13 +208,28 @@ class NoteRepository(
             ioMutex.withLock {
                 val notebookId = UUID.randomUUID().toString()
                 val now = System.currentTimeMillis()
+                val pageW = if (documentKind == DocumentKind.WHITEBOARD) WHITEBOARD_CANVAS_SIZE else pageSize.width
+                val pageH = if (documentKind == DocumentKind.WHITEBOARD) WHITEBOARD_CANVAS_SIZE else pageSize.height
+                val resolvedTemplate = when (documentKind) {
+                    DocumentKind.WHITEBOARD -> PaperTemplate.WHITEBOARD_DOTS
+                    DocumentKind.TEXT_DOCUMENT -> PaperTemplate.BLANK
+                    DocumentKind.NOTEBOOK -> template
+                }
                 val pages = initialPages ?: listOf(
                     NotePageData(
                         pageNumber = 1,
-                        width = pageSize.width,
-                        height = pageSize.height,
-                        template = template,
-                        paperColor = paperColor
+                        width = pageW,
+                        height = pageH,
+                        template = resolvedTemplate,
+                        paperColor = paperColor,
+                        textBlocks = if (documentKind == DocumentKind.TEXT_DOCUMENT) {
+                            listOf(
+                                TextDocBlock(type = TextBlockType.H1, text = title.trim().ifBlank { "Untitled Document" }),
+                                TextDocBlock(type = TextBlockType.BODY, text = "")
+                            )
+                        } else {
+                            emptyList()
+                        }
                     )
                 )
                 pages.forEachIndexed { idx, p ->
@@ -216,8 +240,9 @@ class NoteRepository(
                     id = notebookId,
                     title = title.trim().ifBlank { "Untitled Note" },
                     folderId = folderId,
+                    documentKind = documentKind,
                     coverStyle = coverStyle,
-                    defaultTemplate = template,
+                    defaultTemplate = resolvedTemplate,
                     defaultPaperColor = paperColor,
                     pageSize = pageSize,
                     pageIds = pages.map { it.id },
@@ -411,7 +436,11 @@ class NoteRepository(
                 }
                 for (pid in nb.pageIds) {
                     val page = loadPageLocked(nb.id, pid) ?: continue
-                    if (page.textBoxes.any { it.text.lowercase().contains(trimmed) }) {
+                    val matched = page.textBoxes.any { it.text.lowercase().contains(trimmed) } ||
+                        page.stickers.any { it.label.lowercase().contains(trimmed) } ||
+                        page.textBlocks.any { it.text.lowercase().contains(trimmed) } ||
+                        nb.outlines.any { it.title.lowercase().contains(trimmed) }
+                    if (matched) {
                         matches.add(nb.id)
                         break
                     }

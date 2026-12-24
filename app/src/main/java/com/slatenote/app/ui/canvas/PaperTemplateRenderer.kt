@@ -71,20 +71,11 @@ object PaperTemplateRenderer {
             }
 
             PaperTemplate.DOTTED -> {
-                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = paperColor.lineArgb.toInt()
-                }
-                val step = 44f
-                var y = step
-                while (y < height - step * 0.5f) {
-                    var x = step
-                    while (x < width - step * 0.5f) {
-                        canvas.drawCircle(x, y, 2.4f, dotPaint)
-                        x += step
-                    }
-                    y += step
-                }
+                drawDotGrid(canvas, width, height, paperColor, step = 44f, radius = 2.4f)
+            }
+
+            PaperTemplate.WHITEBOARD_DOTS -> {
+                drawDotGrid(canvas, width, height, paperColor, step = 72f, radius = 2.8f)
             }
 
             PaperTemplate.CORNELL -> {
@@ -150,6 +141,29 @@ object PaperTemplateRenderer {
                     y += spacing
                 }
             }
+        }
+    }
+
+    private fun drawDotGrid(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        paperColor: PaperColor,
+        step: Float,
+        radius: Float
+    ) {
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = paperColor.lineArgb.toInt()
+        }
+        var y = step
+        while (y < height - step * 0.5f) {
+            var x = step
+            while (x < width - step * 0.5f) {
+                canvas.drawCircle(x, y, radius, dotPaint)
+                x += step
+            }
+            y += step
         }
     }
 

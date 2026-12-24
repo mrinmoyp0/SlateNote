@@ -269,6 +269,19 @@ object InkGeometryUtils {
                     )
                 }
             }
+
+            ShapeKind.TRIANGLE -> {
+                val left = min(startX, endX)
+                val right = max(startX, endX)
+                val top = min(startY, endY)
+                val bottom = max(startY, endY)
+                if (right - left < 6f || bottom - top < 6f) return null
+                val topX = (left + right) / 2f
+                val edgeSteps = max(6, ((right - left) / 16f).toInt())
+                appendLinePoints(points, topX, top, right, bottom, edgeSteps)
+                appendLinePoints(points, right, bottom, left, bottom, edgeSteps, skipFirst = true)
+                appendLinePoints(points, left, bottom, topX, top, edgeSteps, skipFirst = true)
+            }
         }
 
         if (points.size < 2) return null
