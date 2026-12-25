@@ -39,6 +39,31 @@ data class ClippedSample(
 object InkGeometryUtils {
 
     /**
+     * Converts Android [android.view.MotionEvent] orientation ([-PI, PI], 0 = up) into Jetpack Ink
+     * [StrokeInput.orientationRadians] ([0, 2*PI), 0 = right), matching Jetpack Ink's internal
+     * StrokeInputPool conversion while preventing native IllegalArgumentException on negative inputs.
+     */
+    fun normalizeMotionOrientation(rawOrientation: Float): Float {
+        if (!rawOrientation.isFinite()) return StrokeInput.NO_ORIENTATION
+        val twoPi = (2.0 * PI).toFloat()
+        val maxValid = twoPi - 0.0002f
+        val shifted = rawOrientation + (2.5f * PI.toFloat())
+        var mod = shifted % twoPi
+        if (mod < 0f) mod += twoPi
+        return mod.coerceIn(0f, maxValid)
+    }
+
+    /**
+     * Normalizes Android stylus tilt into [0, PI/2] for Jetpack Ink [StrokeInput.tiltRadians],
+     * eliminating negative zeros or out-of-range values that trigger native rejections.
+     */
+    fun normalizeMotionTilt(rawTilt: Float): Float {
+        if (!rawTilt.isFinite() || rawTilt < 0f) return StrokeInput.NO_TILT
+        val halfPi = (PI * 0.5).toFloat()
+        return if (rawTilt == 0f) 0f else rawTilt.coerceIn(0f, halfPi)
+    }
+
+    /**
      * Clips a sequence of stroke samples against `[minX..maxX, minY..maxY]` using Liang-Barsky,
      * splitting any excursion outside the page into contiguous interior segments so writing never
      * extends past page borders.
@@ -168,7 +193,8 @@ object InkGeometryUtils {
         val hasTilt = stroke.inputs.hasTilt()
         val hasOrientation = stroke.inputs.hasOrientation()
         val toolType = stroke.inputs.getToolType()
-        val unitCm = stroke.inputs.getStrokeUnitLengthCm()
+        val rawUnitCm = stroke.inputs.getStrokeUnitLengthCm()
+        val unitCm = if (rawUnitCm.isFinite() && rawUnitCm > 0f) rawUnitCm else StrokeInput.NO_STROKE_UNIT_LENGTH
 
         val rawSamples = ArrayList<ClippedSample>(count)
         for (i in 0 until count) {
@@ -178,8 +204,8 @@ object InkGeometryUtils {
                     x = scratch.x,
                     y = scratch.y,
                     elapsedTimeMillis = scratch.elapsedTimeMillis,
-                    pressure = if (hasPressure) scratch.pressure else StrokeInput.NO_PRESSURE,
-                    tiltRadians = if (hasTilt) scratch.tiltRadians else StrokeInput.NO_TILT,
+                    pressure = if (hasPressure) scratch.pressure.coerceIn(0f, 1f) else StrokeInput.NO_PRESSURE,
+                    tiltRadians = if (hasTilt) normalizeMotionTilt(scratch.tiltRadians) else StrokeInput.NO_TILT,
                     orientationRadians = if (hasOrientation) scratch.orientationRadians else StrokeInput.NO_ORIENTATION
                 )
             )
@@ -194,16 +220,18 @@ object InkGeometryUtils {
             for (pt in run) {
                 val t = if (pt.elapsedTimeMillis <= lastTime) lastTime + 1L else pt.elapsedTimeMillis
                 lastTime = t
-                batch.add(
-                    type = toolType,
-                    x = pt.x,
-                    y = pt.y,
-                    elapsedTimeMillis = t,
-                    strokeUnitLengthCm = unitCm,
-                    pressure = pt.pressure,
-                    tiltRadians = pt.tiltRadians,
-                    orientationRadians = pt.orientationRadians
-                )
+                runCatching {
+                    batch.add(
+                        type = toolType,
+                        x = pt.x,
+                        y = pt.y,
+                        elapsedTimeMillis = t,
+                        strokeUnitLengthCm = unitCm,
+                        pressure = pt.pressure,
+                        tiltRadians = pt.tiltRadians,
+                        orientationRadians = pt.orientationRadians
+                    )
+                }
             }
             if (batch.size >= 1) Stroke(stroke.brush, batch) else null
         }

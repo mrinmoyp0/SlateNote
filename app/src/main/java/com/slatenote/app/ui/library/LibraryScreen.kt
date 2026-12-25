@@ -43,9 +43,11 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
@@ -80,6 +82,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -98,7 +101,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -248,18 +253,11 @@ fun LibraryScreen(
                     LibraryTopBar(
                         isWideTablet = isWideTablet,
                         uiState = uiState,
+                        documentCount = visibleNotebooks.size,
                         currentFolder = currentFolder,
                         activeSelection = activeSelection,
                         onOpenMenu = { scope.launch { drawerState.open() } },
                         onNavigateUp = { viewModel.openFolder(currentFolder?.parentId) },
-                        onQuickNote = { viewModel.quickCreateNote() },
-                        onNewWhiteboard = { viewModel.quickCreateWhiteboard() },
-                        onNewTextDoc = { viewModel.quickCreateTextDocument() },
-                        onNewNotebook = {
-                            newDocInitialKind = DocumentKind.NOTEBOOK
-                            showNewNotebookDialog = true
-                        },
-                        onImportPdf = { pdfImportLauncher.launch(arrayOf("application/pdf")) },
                         onSearchChanged = { viewModel.updateSearchQuery(it) },
                         onSortChanged = { viewModel.setSortOrder(it) },
                         onToggleGrid = { viewModel.toggleGridView() },
@@ -282,6 +280,19 @@ fun LibraryScreen(
                         },
                         onEmptyTrash = { confirmEmptyTrash = true }
                     )
+
+                    if (uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.searchQuery.isBlank() && !activeSelection) {
+                        StudioCreateRow(
+                            onNewNotebook = {
+                                newDocInitialKind = DocumentKind.NOTEBOOK
+                                showNewNotebookDialog = true
+                            },
+                            onQuickNote = { viewModel.quickCreateNote() },
+                            onNewWhiteboard = { viewModel.quickCreateWhiteboard() },
+                            onNewTextDoc = { viewModel.quickCreateTextDocument() },
+                            onImportPdf = { pdfImportLauncher.launch(arrayOf("application/pdf")) }
+                        )
+                    }
 
                     if (childFolders.isNotEmpty()) {
                         LazyRow(
@@ -515,101 +526,344 @@ private fun LibrarySidebar(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp)
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxSize()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 16.dp)
+        ) {
+            // Modern Studio Hero Brand Card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        RoundedCornerShape(18.dp)
+                    )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.secondary
+                                    )
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Draw, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("SlateNote", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Moto Pen Pro Studio",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val totalCount = uiState.library.notebooks.count { !it.trashed }
+            val favCount = uiState.library.notebooks.count { !it.trashed && it.starred }
+            val trashCount = uiState.library.notebooks.count { it.trashed }
+
+            SidebarNavRow(
+                label = "All Documents",
+                count = totalCount,
+                icon = Icons.Default.Description,
+                selected = uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.currentFolderId == null,
+                onClick = {
+                    onSelectDestination(LibraryDestination.ALL_DOCUMENTS)
+                    onSelectFolder(null)
+                }
+            )
+            SidebarNavRow(
+                label = "Favorites",
+                count = favCount,
+                icon = Icons.Default.Star,
+                selected = uiState.destination == LibraryDestination.FAVORITES,
+                onClick = { onSelectDestination(LibraryDestination.FAVORITES) }
+            )
+            SidebarNavRow(
+                label = "Trash",
+                count = trashCount,
+                icon = Icons.Default.Delete,
+                selected = uiState.destination == LibraryDestination.TRASH,
+                onClick = { onSelectDestination(LibraryDestination.TRASH) }
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 14.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "FOLDERS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 0.8.sp
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.clickable(onClick = onNewFolder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.CreateNewFolder,
+                            contentDescription = "New Folder",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            "New",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                uiState.library.folders.sortedBy { it.name.lowercase() }.forEach { folder ->
+                    val folderDocCount = uiState.library.notebooks.count { !it.trashed && it.folderId == folder.id }
+                    NavigationDrawerItem(
+                        label = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (folderDocCount > 0) {
+                                    Text(
+                                        "$folderDocCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        },
+                        selected = uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.currentFolderId == folder.id,
+                        onClick = { onSelectFolder(folder.id) },
+                        icon = { Icon(Icons.Default.Folder, contentDescription = null, tint = Color(folder.colorArgb)) },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onExportBackup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.Archive, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Backup", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onImportBackup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.Unarchive, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Restore", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarNavRow(
+    label: String,
+    count: Int,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        label = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = "$count",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        },
+        selected = selected,
+        onClick = onClick,
+        icon = { Icon(icon, null) },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.padding(vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun StudioCreateRow(
+    onNewNotebook: () -> Unit,
+    onQuickNote: () -> Unit,
+    onNewWhiteboard: () -> Unit,
+    onNewTextDoc: () -> Unit,
+    onImportPdf: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StudioHeroActionTile(
+            title = "New Notebook",
+            subtitle = "Templates & covers",
+            icon = Icons.Default.AutoStories,
+            accentColor = Color(0xFF2563EB),
+            isPrimary = true,
+            onClick = onNewNotebook
+        )
+        StudioHeroActionTile(
+            title = "Quick Note",
+            subtitle = "Instant ink sheet",
+            icon = Icons.Default.Bolt,
+            accentColor = Color(0xFFD97706),
+            onClick = onQuickNote
+        )
+        StudioHeroActionTile(
+            title = "Infinite Board",
+            subtitle = "Freeform diagram",
+            icon = Icons.Default.Dashboard,
+            accentColor = Color(0xFF0D9488),
+            onClick = onNewWhiteboard
+        )
+        StudioHeroActionTile(
+            title = "Text Doc",
+            subtitle = "Notes & blocks",
+            icon = Icons.AutoMirrored.Filled.Article,
+            accentColor = Color(0xFF7C3AED),
+            onClick = onNewTextDoc
+        )
+        StudioHeroActionTile(
+            title = "Import PDF",
+            subtitle = "Mark up documents",
+            icon = Icons.Default.PictureAsPdf,
+            accentColor = Color(0xFFE11D48),
+            onClick = onImportPdf
+        )
+    }
+}
+
+@Composable
+private fun StudioHeroActionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    isPrimary: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = if (isPrimary) accentColor else MaterialTheme.colorScheme.surface,
+        shadowElevation = if (isPrimary) 4.dp else 1.dp,
+        modifier = Modifier
+            .width(172.dp)
+            .border(
+                width = 1.dp,
+                color = if (isPrimary) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(18.dp)
+            )
     ) {
         Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (isPrimary) Color.White.copy(alpha = 0.22f)
+                        else accentColor.copy(alpha = 0.13f)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Draw, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text("SlateNote", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Moto Pen Studio", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        val totalCount = uiState.library.notebooks.count { !it.trashed }
-        val favCount = uiState.library.notebooks.count { !it.trashed && it.starred }
-        val trashCount = uiState.library.notebooks.count { it.trashed }
-
-        NavigationDrawerItem(
-            label = { Text("All Documents ($totalCount)") },
-            selected = uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.currentFolderId == null,
-            onClick = {
-                onSelectDestination(LibraryDestination.ALL_DOCUMENTS)
-                onSelectFolder(null)
-            },
-            icon = { Icon(Icons.Default.Description, null) }
-        )
-        NavigationDrawerItem(
-            label = { Text("Favorites ($favCount)") },
-            selected = uiState.destination == LibraryDestination.FAVORITES,
-            onClick = { onSelectDestination(LibraryDestination.FAVORITES) },
-            icon = { Icon(Icons.Default.Star, null) }
-        )
-        NavigationDrawerItem(
-            label = { Text("Trash ($trashCount)") },
-            selected = uiState.destination == LibraryDestination.TRASH,
-            onClick = { onSelectDestination(LibraryDestination.TRASH) },
-            icon = { Icon(Icons.Default.Delete, null) }
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("FOLDERS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onClick = onNewFolder, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.CreateNewFolder, contentDescription = "New Folder", modifier = Modifier.size(18.dp))
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            uiState.library.folders.sortedBy { it.name.lowercase() }.forEach { folder ->
-                NavigationDrawerItem(
-                    label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    selected = uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.currentFolderId == folder.id,
-                    onClick = { onSelectFolder(folder.id) },
-                    icon = { Icon(Icons.Default.Folder, contentDescription = null, tint = Color(folder.colorArgb)) }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (isPrimary) Color.White else accentColor,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onExportBackup,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Default.Archive, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Backup", fontSize = 12.sp)
-            }
-            OutlinedButton(
-                onClick = onImportBackup,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Default.Unarchive, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Restore", fontSize = 12.sp)
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isPrimary) Color.White else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = if (isPrimary) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -619,15 +873,11 @@ private fun LibrarySidebar(
 private fun LibraryTopBar(
     isWideTablet: Boolean,
     uiState: SlateNoteUiState,
+    documentCount: Int,
     currentFolder: FolderItem?,
     activeSelection: Boolean,
     onOpenMenu: () -> Unit,
     onNavigateUp: () -> Unit,
-    onQuickNote: () -> Unit,
-    onNewWhiteboard: () -> Unit,
-    onNewTextDoc: () -> Unit,
-    onNewNotebook: () -> Unit,
-    onImportPdf: () -> Unit,
     onSearchChanged: (String) -> Unit,
     onSortChanged: (LibrarySortOrder) -> Unit,
     onToggleGrid: () -> Unit,
@@ -639,138 +889,139 @@ private fun LibraryTopBar(
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!isWideTablet) {
-                        IconButton(onClick = onOpenMenu) { Icon(Icons.Default.Menu, contentDescription = "Menu") }
-                    }
-                    if (currentFolder != null && uiState.destination == LibraryDestination.ALL_DOCUMENTS) {
-                        IconButton(onClick = onNavigateUp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up") }
-                    }
-                    val title = when {
-                        activeSelection -> "${uiState.selectedLibraryNotebookIds.size} Selected"
-                        uiState.destination == LibraryDestination.ALL_DOCUMENTS -> currentFolder?.name ?: "All Documents"
-                        uiState.destination == LibraryDestination.FAVORITES -> "Favorites"
-                        else -> "Trash"
-                    }
-                    Text(title, style = MaterialTheme.typography.headlineSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                if (!isWideTablet) {
+                    IconButton(onClick = onOpenMenu) { Icon(Icons.Default.Menu, contentDescription = "Menu") }
                 }
-
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (activeSelection) {
-                        val hasSel = uiState.selectedLibraryNotebookIds.isNotEmpty()
-                        if (uiState.destination != LibraryDestination.TRASH) {
-                            FilledTonalButton(onClick = onBatchMove, enabled = hasSel) {
-                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Move")
-                            }
-                            OutlinedButton(onClick = onBatchTrash, enabled = hasSel) {
-                                Icon(Icons.Default.Delete, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Trash")
-                            }
-                        } else {
-                            OutlinedButton(onClick = onBatchDeleteForever, enabled = hasSel) {
-                                Icon(Icons.Default.DeleteForever, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Delete")
-                            }
-                        }
-                        TextButton(onClick = onToggleSelectMode) { Text("Done") }
-                    } else if (uiState.destination == LibraryDestination.TRASH) {
-                        OutlinedButton(onClick = onEmptyTrash) {
-                            Icon(Icons.Default.DeleteForever, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Empty Trash")
-                        }
-                    } else {
-                        FilledTonalButton(onClick = onQuickNote, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Default.Bolt, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Quick Note", fontSize = 13.sp)
-                        }
-                        FilledTonalButton(onClick = onNewWhiteboard, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Default.Dashboard, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Board", fontSize = 13.sp)
-                        }
-                        FilledTonalButton(onClick = onNewTextDoc, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.Article, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Doc", fontSize = 13.sp)
-                        }
-                        FilledTonalButton(onClick = onImportPdf, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Default.PictureAsPdf, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("PDF", fontSize = 13.sp)
-                        }
-                        Button(onClick = onNewNotebook, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Default.Add, null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("New Notebook", fontSize = 13.sp)
-                        }
-                    }
+                if (currentFolder != null && uiState.destination == LibraryDestination.ALL_DOCUMENTS) {
+                    IconButton(onClick = onNavigateUp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up") }
+                }
+                val title = when {
+                    activeSelection -> "${uiState.selectedLibraryNotebookIds.size} Selected"
+                    uiState.destination == LibraryDestination.ALL_DOCUMENTS -> currentFolder?.name ?: "Library"
+                    uiState.destination == LibraryDestination.FAVORITES -> "Favorites"
+                    else -> "Trash"
+                }
+                Column {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "$documentCount item${if (documentCount == 1) "" else "s"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onSearchChanged,
-                    placeholder = { Text("Search notebooks, outlines, stickers & text...") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f)
-                )
-
-                IconButton(onClick = onToggleSelectMode) {
-                    Icon(
-                        imageVector = Icons.Default.Checklist,
-                        contentDescription = "Select Multiple",
-                        tint = if (activeSelection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Box {
-                    OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(uiState.sortOrder.label)
-                    }
-                    DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                        LibrarySortOrder.entries.forEach { order ->
-                            DropdownMenuItem(
-                                text = { Text(order.label) },
-                                onClick = { sortMenuExpanded = false; onSortChanged(order) }
-                            )
+            if (activeSelection) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val hasSel = uiState.selectedLibraryNotebookIds.isNotEmpty()
+                    if (uiState.destination != LibraryDestination.TRASH) {
+                        FilledTonalButton(onClick = onBatchMove, enabled = hasSel) {
+                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Move")
+                        }
+                        OutlinedButton(onClick = onBatchTrash, enabled = hasSel) {
+                            Icon(Icons.Default.Delete, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Trash")
+                        }
+                    } else {
+                        OutlinedButton(onClick = onBatchDeleteForever, enabled = hasSel) {
+                            Icon(Icons.Default.DeleteForever, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Delete")
                         }
                     }
+                    TextButton(onClick = onToggleSelectMode) { Text("Done") }
                 }
+            } else if (uiState.destination == LibraryDestination.TRASH) {
+                OutlinedButton(onClick = onEmptyTrash, shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.DeleteForever, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Empty Trash")
+                }
+            }
+        }
 
-                IconButton(onClick = onToggleGrid) {
-                    Icon(
-                        imageVector = if (uiState.isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                        contentDescription = "Toggle View"
-                    )
+        // Studio Pill Search + Segmented Utility Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = uiState.searchQuery,
+                onValueChange = onSearchChanged,
+                placeholder = { Text("Search notebooks, stickers & handwritten text...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                trailingIcon = {
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChanged("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear Search", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier.weight(1f)
+            )
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onToggleSelectMode) {
+                        Icon(
+                            imageVector = Icons.Default.Checklist,
+                            contentDescription = "Select Multiple",
+                            tint = if (activeSelection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box {
+                        TextButton(onClick = { sortMenuExpanded = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(uiState.sortOrder.label, fontSize = 13.sp)
+                        }
+                        DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                            LibrarySortOrder.entries.forEach { order ->
+                                DropdownMenuItem(
+                                    text = { Text(order.label) },
+                                    onClick = { sortMenuExpanded = false; onSortChanged(order) }
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onToggleGrid) {
+                        Icon(
+                            imageVector = if (uiState.isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                            contentDescription = "Toggle View",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -1065,34 +1316,62 @@ fun NotebookCoverArtwork(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(if (compact) 8.dp else 16.dp))
+            .border(
+                width = 1.dp,
+                color = Color.Black.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(if (compact) 8.dp else 16.dp)
+            )
+    ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRoundRect(color = Color(coverStyle.primaryArgb), cornerRadius = CornerRadius(18f, 18f))
+            val baseColor = Color(coverStyle.primaryArgb)
+            val spineColor = Color(coverStyle.spineArgb)
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(baseColor, baseColor.copy(alpha = 0.88f), spineColor.copy(alpha = 0.72f))
+                ),
+                cornerRadius = CornerRadius(if (compact) 10f else 20f, if (compact) 10f else 20f)
+            )
             val spineW = size.width * 0.13f
-            drawRect(color = Color(coverStyle.spineArgb), topLeft = Offset.Zero, size = Size(spineW, size.height))
+            drawRect(color = spineColor, topLeft = Offset.Zero, size = Size(spineW, size.height))
+            // Subtle leather spine crease sheen
+            drawLine(
+                color = Color.White.copy(alpha = 0.25f),
+                start = Offset(spineW + 1.5f, 0f),
+                end = Offset(spineW + 1.5f, size.height),
+                strokeWidth = 2f
+            )
+            // Classic accent belly band
             drawRect(
-                color = Color(coverStyle.accentArgb).copy(alpha = 0.85f),
-                topLeft = Offset(spineW, size.height * 0.66f),
-                size = Size(size.width - spineW, size.height * 0.06f)
+                color = Color(coverStyle.accentArgb).copy(alpha = 0.90f),
+                topLeft = Offset(spineW, size.height * 0.72f),
+                size = Size(size.width - spineW, size.height * 0.065f)
             )
         }
 
         if (!compact) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(start = 30.dp, end = 14.dp, top = 22.dp, bottom = 14.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 28.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Surface(
-                    color = Color(coverStyle.textArgb).copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(8.dp)
+                    color = Color.White.copy(alpha = 0.92f),
+                    shadowElevation = 2.dp,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(0.92f)
                 ) {
                     Text(
                         text = title,
-                        color = Color(coverStyle.textArgb),
+                        color = Color(0xFF0F172A),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
                     )
                 }
 
@@ -1105,26 +1384,26 @@ fun NotebookCoverArtwork(
                         isPdfBacked -> "PDF"
                         documentKind == DocumentKind.WHITEBOARD -> "BOARD"
                         documentKind == DocumentKind.TEXT_DOCUMENT -> "DOC"
-                        else -> null
+                        else -> "NOTE"
                     }
-                    if (badge != null) {
-                        Surface(color = Color.Black.copy(alpha = 0.35f), shape = RoundedCornerShape(6.dp)) {
-                            Text(
-                                text = badge,
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
+                    Surface(color = Color.Black.copy(alpha = 0.36f), shape = RoundedCornerShape(7.dp)) {
+                        Text(
+                            text = badge,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
                     }
-                    Text(
-                        text = if (documentKind == DocumentKind.WHITEBOARD) "∞" else "$pageCount p",
-                        color = Color(coverStyle.textArgb).copy(alpha = 0.8f),
-                        fontSize = 11.sp
-                    )
+                    Surface(color = Color.White.copy(alpha = 0.22f), shape = RoundedCornerShape(7.dp)) {
+                        Text(
+                            text = if (documentKind == DocumentKind.WHITEBOARD) "∞" else "${pageCount}p",
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }

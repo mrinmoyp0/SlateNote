@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,12 +45,14 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Flare
@@ -135,6 +138,7 @@ import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
 import com.slatenote.app.model.PageFlowMode
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.ShapeKind
 import com.slatenote.app.model.StylusButtonAction
 import com.slatenote.app.ui.SlateNoteUiState
@@ -209,6 +213,9 @@ fun EditorScreen(
 
     // Screen-space masks for floating overlays so wet ink clips beneath chrome
     var canvasWindowTopLeft by remember { mutableStateOf(Pair(0f, 0f)) }
+    var topLeftPillMaskRect by remember { mutableStateOf<RectF?>(null) }
+    var topCenterPillMaskRect by remember { mutableStateOf<RectF?>(null) }
+    var topRightPillMaskRect by remember { mutableStateOf<RectF?>(null) }
     var toolDockMaskRect by remember { mutableStateOf<RectF?>(null) }
     var brushPopoverMaskRect by remember { mutableStateOf<RectF?>(null) }
     var pageNavMaskRect by remember { mutableStateOf<RectF?>(null) }
@@ -365,6 +372,9 @@ fun EditorScreen(
     }
 
     LaunchedEffect(
+        topLeftPillMaskRect,
+        topCenterPillMaskRect,
+        topRightPillMaskRect,
         toolDockMaskRect,
         brushPopoverMaskRect,
         pageNavMaskRect,
@@ -373,6 +383,9 @@ fun EditorScreen(
         canvasWindowTopLeft
     ) {
         val rects = listOfNotNull(
+            topLeftPillMaskRect,
+            topCenterPillMaskRect,
+            topRightPillMaskRect,
             toolDockMaskRect,
             brushPopoverMaskRect,
             pageNavMaskRect,
@@ -418,22 +431,142 @@ fun EditorScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Slim, Elegant Minimal Top Bar (hidden in Focus Mode)
+    // Edge-to-Edge Studio Canvas with Detached Frosted Floating Capsules
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                canvasWindowTopLeft = Pair(b.left, b.top)
+            }
+    ) {
+        val isWideEditorLayout = maxWidth >= 760.dp
+
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                NoteCanvasView(ctx, viewModel.repository).apply {
+                    callbacks = object : NoteCanvasView.Callbacks {
+                        override fun onUndoRedoChanged(canUndo: Boolean, canRedo: Boolean) {
+                            viewModel.updateUndoRedo(canUndo, canRedo)
+                        }
+
+                        override fun onZoomChanged(zoom: Float) {
+                            viewModel.updateZoom(zoom)
+                        }
+
+                        override fun onScrolledPageChanged(pageIndex: Int) {
+                            viewModel.onScrolledPageChanged(pageIndex)
+                        }
+
+                        override fun onSelectionChanged(selection: LassoSelectionState, selectionScreenBounds: RectF?) {
+                            viewModel.updateSelection(selection)
+                        }
+
+                        override fun onPageContentMutated(
+                            pageId: String,
+                            layers: List<NoteLayer>,
+                            strokes: List<ActiveStroke>,
+                            textBoxes: List<NoteTextBox>,
+                            images: List<NoteImageItem>,
+                            tapes: List<NoteTapeItem>,
+                            stickers: List<NoteStickerItem>
+                        ) {
+                            viewModel.onPageContentMutated(pageId, layers, strokes, textBoxes, images, tapes, stickers)
+                        }
+
+                        override fun onRequestEditTextBox(textBox: NoteTextBox, isNew: Boolean) {
+                            editingTextBox = textBox to isNew
+                        }
+
+                        override fun onRequestEditSticker(sticker: NoteStickerItem) {
+                            editingSticker = sticker
+                        }
+
+                        override fun onSelectedTextBoxChanged(textBox: NoteTextBox?) {
+                            viewModel.updateSelectedTextBox(textBox)
+                        }
+
+                        override fun onSelectedImageChanged(image: NoteImageItem?) {
+                            viewModel.updateSelectedImage(image)
+                        }
+
+                        override fun onSelectedStickerChanged(sticker: NoteStickerItem?) {
+                            viewModel.updateSelectedSticker(sticker)
+                        }
+
+                        override fun onSelectedTapeChanged(tape: NoteTapeItem?) {
+                            viewModel.updateSelectedTape(tape)
+                        }
+
+                        override fun onRulerMoved(centerX: Float, centerY: Float, angleDegrees: Float) {
+                            viewModel.updateRulerPose(centerX, centerY, angleDegrees)
+                        }
+
+                        override fun onMinimapUpdated(minimap: WhiteboardMinimapState?) {
+                            viewModel.updateMinimap(minimap)
+                        }
+
+                        override fun onStylusButtonTriggered(action: StylusButtonAction, gestureLabel: String) {
+                            executeStylusGestureAction(action, gestureLabel)
+                        }
+
+                        override fun onStylusTelemetry(pressure: Float, tiltDegrees: Float) {
+                            viewModel.updateStylusTelemetry(pressure, tiltDegrees)
+                        }
+
+                        override fun onNotice(message: String) {
+                            viewModel.showMessage(message)
+                        }
+                    }
+                    canvasViewRef = this
+                }
+            },
+            update = { view ->
+                canvasViewRef = view
+                view.setToolAndConfig(uiState.activeTool, uiState.config)
+                view.bindNotebookPages(
+                    notebookId = notebook.id,
+                    pages = uiState.openPages,
+                    activePageIndex = uiState.currentPageIndex,
+                    flowMode = flowMode,
+                    isWhiteboard = isWhiteboard,
+                    resetViewport = false
+                )
+                if (lastHandledScrollNonce != uiState.scrollToPageNonce) {
+                    lastHandledScrollNonce = uiState.scrollToPageNonce
+                    view.scrollToPage(uiState.scrollTargetPageIndex)
+                }
+            }
+        )
+
+        // Detached Floating Top HUD (hidden in Focus Mode)
         if (!isFocusMode) {
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+            val glassColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+            val glassBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+
+            // 1. Top-Left Floating Document & Flow Capsule
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 6.dp,
+                color = glassColor,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 14.dp, top = 12.dp)
+                    .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        topLeftPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    }
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { viewModel.closeNotebook() }, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Library", modifier = Modifier.size(20.dp))
+                    IconButton(onClick = { viewModel.closeNotebook() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Library", modifier = Modifier.size(19.dp))
                     }
-
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Column(modifier = Modifier.widthIn(min = 68.dp, max = 185.dp).padding(end = 6.dp)) {
                         Text(
                             text = notebook.title,
                             style = MaterialTheme.typography.titleMedium,
@@ -444,62 +577,22 @@ fun EditorScreen(
                             text = if (isWhiteboard) {
                                 "Infinite Board · ${currentPage.layers.size} layer(s)"
                             } else {
-                                "Page ${uiState.currentPageIndex + 1} / ${uiState.openPages.size} · ${currentPage.template.label}"
+                                "Page ${uiState.currentPageIndex + 1}/${uiState.openPages.size} · ${currentPage.template.label}"
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    if (isRecordingAudio) {
+                    if (!isWhiteboard) {
+                        VerticalDivider(modifier = Modifier.height(22.dp).padding(horizontal = 2.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                             modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clickable { startOrStopAudioRecording() }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Stop, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "${recordingSeconds / 60}:${(recordingSeconds % 60).toString().padStart(2, '0')}",
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    // Undo / Redo right in header
-                    IconButton(
-                        onClick = { canvasViewRef?.undo() },
-                        enabled = uiState.canUndo,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", modifier = Modifier.size(19.dp))
-                    }
-                    IconButton(
-                        onClick = { canvasViewRef?.redo() },
-                        enabled = uiState.canRedo,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", modifier = Modifier.size(19.dp))
-                    }
-
-                    Spacer(Modifier.width(4.dp))
-
-                    // Book Style <-> Continuous Scroll Switcher Pill
-                    if (!isWhiteboard) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
+                                .padding(start = 4.dp, end = 2.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .clickable {
                                     val nextMode = if (flowMode == PageFlowMode.CONTINUOUS) {
                                         PageFlowMode.BOOK
@@ -510,7 +603,7 @@ fun EditorScreen(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -518,22 +611,130 @@ fun EditorScreen(
                                     imageVector = if (flowMode == PageFlowMode.CONTINUOUS) Icons.Default.ViewStream else Icons.Default.AutoStories,
                                     contentDescription = "Page Flow Mode",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     text = flowMode.label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+            }
+
+            // 2. Top-Center Floating Undo / Page / Sticker Capsule (wide layouts)
+            if (isWideEditorLayout) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    shadowElevation = 6.dp,
+                    color = glassColor,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                        .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInWindow()
+                            topCenterPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(onClick = { canvasViewRef?.undo() }, enabled = uiState.canUndo, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { canvasViewRef?.redo() }, enabled = uiState.canRedo, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", modifier = Modifier.size(18.dp))
+                        }
+                        if (!isWhiteboard) {
+                            VerticalDivider(modifier = Modifier.height(20.dp).padding(horizontal = 4.dp))
+                            IconButton(onClick = { viewModel.addPage(insertAfterCurrent = true) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = "Add Page", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { showThumbnailsDialog = true }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.GridView, contentDescription = "Pages Grid", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        IconButton(onClick = { showStickerPicker = true }, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Default.EmojiEmotions,
+                                contentDescription = "Subject Stickers",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = { viewModel.toggleBookmarkCurrentPage() }, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                imageVector = if (currentPage.bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                contentDescription = "Bookmark",
+                                tint = if (currentPage.bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (isRecordingAudio) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .clickable { startOrStopAudioRecording() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Stop, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "${recordingSeconds / 60}:${(recordingSeconds % 60).toString().padStart(2, '0')}",
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                topCenterPillMaskRect = null
+            }
+
+            // 3. Top-Right Floating Zoom Lock, Pen Studio & Overflow Capsule
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 6.dp,
+                color = glassColor,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 14.dp, top = 12.dp)
+                    .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        topRightPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isWideEditorLayout) {
+                        IconButton(onClick = { canvasViewRef?.undo() }, enabled = uiState.canUndo, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { canvasViewRef?.redo() }, enabled = uiState.canRedo, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", modifier = Modifier.size(18.dp))
+                        }
                     }
 
-                    // Zoom Aspect + Lock Pill
                     Box {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = if (uiState.config.zoomLocked) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
@@ -547,11 +748,11 @@ fun EditorScreen(
                                     color = if (uiState.config.zoomLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier
                                         .clickable { showZoomMenu = true }
-                                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                                        .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
                                 )
                                 IconButton(
                                     onClick = { viewModel.toggleZoomLock() },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (uiState.config.zoomLocked) Icons.Default.Lock else Icons.Default.LockOpen,
@@ -592,36 +793,35 @@ fun EditorScreen(
                         }
                     }
 
-                    Spacer(Modifier.width(4.dp))
-
-                    if (!isWhiteboard) {
-                        IconButton(onClick = { viewModel.addPage(insertAfterCurrent = true) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = "Add Page", modifier = Modifier.size(19.dp))
-                        }
-                        IconButton(onClick = { showThumbnailsDialog = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.GridView, contentDescription = "Pages Grid", modifier = Modifier.size(19.dp))
-                        }
+                    IconButton(onClick = { showPenSettingsDialog = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Tune, contentDescription = "Pen & Gesture Studio", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { viewModel.toggleBookmarkCurrentPage() }, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = if (currentPage.bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = "Bookmark",
-                            tint = if (currentPage.bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    IconButton(onClick = { showPenSettingsDialog = true }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Tune, contentDescription = "Pen & Gesture Studio", modifier = Modifier.size(19.dp))
-                    }
-                    IconButton(onClick = { isFocusMode = true; showBrushPopover = false }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Fullscreen, contentDescription = "Focus Writing Mode", modifier = Modifier.size(19.dp))
+                    IconButton(onClick = { isFocusMode = true; showBrushPopover = false }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Fullscreen, contentDescription = "Focus Writing Mode", modifier = Modifier.size(18.dp))
                     }
 
                     Box {
-                        IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.MoreHoriz, contentDescription = "More Tools", modifier = Modifier.size(20.dp))
+                        IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.MoreHoriz, contentDescription = "More Tools", modifier = Modifier.size(19.dp))
                         }
                         DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                            if (!isWideEditorLayout && !isWhiteboard) {
+                                DropdownMenuItem(
+                                    text = { Text("Add Page After Current") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, null) },
+                                    onClick = { showMoreMenu = false; viewModel.addPage(insertAfterCurrent = true) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Pages Thumbnail Grid") },
+                                    leadingIcon = { Icon(Icons.Default.GridView, null) },
+                                    onClick = { showMoreMenu = false; showThumbnailsDialog = true }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Subject Stickers Library") },
+                                leadingIcon = { Icon(Icons.Default.EmojiEmotions, null) },
+                                onClick = { showMoreMenu = false; showStickerPicker = true }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Template & Paper Tone") },
                                 leadingIcon = { Icon(Icons.Default.DashboardCustomize, null) },
@@ -682,768 +882,727 @@ fun EditorScreen(
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        } else {
+            topLeftPillMaskRect = null
+            topCenterPillMaskRect = null
+            topRightPillMaskRect = null
+            toolDockMaskRect = null
         }
 
-        // Edge-to-Edge Ink Canvas + Sleek Floating Overlays
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .onGloballyPositioned { coords ->
-                    val b = coords.boundsInWindow()
-                    canvasWindowTopLeft = Pair(b.left, b.top)
-                }
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    NoteCanvasView(ctx, viewModel.repository).apply {
-                        callbacks = object : NoteCanvasView.Callbacks {
-                            override fun onUndoRedoChanged(canUndo: Boolean, canRedo: Boolean) {
-                                viewModel.updateUndoRedo(canUndo, canRedo)
-                            }
-
-                            override fun onZoomChanged(zoom: Float) {
-                                viewModel.updateZoom(zoom)
-                            }
-
-                            override fun onScrolledPageChanged(pageIndex: Int) {
-                                viewModel.onScrolledPageChanged(pageIndex)
-                            }
-
-                            override fun onSelectionChanged(selection: LassoSelectionState, selectionScreenBounds: RectF?) {
-                                viewModel.updateSelection(selection)
-                            }
-
-                            override fun onPageContentMutated(
-                                pageId: String,
-                                layers: List<NoteLayer>,
-                                strokes: List<ActiveStroke>,
-                                textBoxes: List<NoteTextBox>,
-                                images: List<NoteImageItem>,
-                                tapes: List<NoteTapeItem>,
-                                stickers: List<NoteStickerItem>
-                            ) {
-                                viewModel.onPageContentMutated(pageId, layers, strokes, textBoxes, images, tapes, stickers)
-                            }
-
-                            override fun onRequestEditTextBox(textBox: NoteTextBox, isNew: Boolean) {
-                                editingTextBox = textBox to isNew
-                            }
-
-                            override fun onRequestEditSticker(sticker: NoteStickerItem) {
-                                editingSticker = sticker
-                            }
-
-                            override fun onSelectedTextBoxChanged(textBox: NoteTextBox?) {
-                                viewModel.updateSelectedTextBox(textBox)
-                            }
-
-                            override fun onSelectedImageChanged(image: NoteImageItem?) {
-                                viewModel.updateSelectedImage(image)
-                            }
-
-                            override fun onSelectedStickerChanged(sticker: NoteStickerItem?) {
-                                viewModel.updateSelectedSticker(sticker)
-                            }
-
-                            override fun onSelectedTapeChanged(tape: NoteTapeItem?) {
-                                viewModel.updateSelectedTape(tape)
-                            }
-
-                            override fun onRulerMoved(centerX: Float, centerY: Float, angleDegrees: Float) {
-                                viewModel.updateRulerPose(centerX, centerY, angleDegrees)
-                            }
-
-                            override fun onMinimapUpdated(minimap: WhiteboardMinimapState?) {
-                                viewModel.updateMinimap(minimap)
-                            }
-
-                            override fun onStylusButtonTriggered(action: StylusButtonAction, gestureLabel: String) {
-                                executeStylusGestureAction(action, gestureLabel)
-                            }
-
-                            override fun onStylusTelemetry(pressure: Float, tiltDegrees: Float) {
-                                viewModel.updateStylusTelemetry(pressure, tiltDegrees)
-                            }
-
-                            override fun onNotice(message: String) {
-                                viewModel.showMessage(message)
-                            }
-                        }
-                        canvasViewRef = this
+        // Whiteboard Minimap (Bottom-Left)
+        val minimap = uiState.minimapState
+        if (isWhiteboard && minimap != null && !isFocusMode) {
+            WhiteboardMinimapCard(
+                minimap = minimap,
+                onJumpToContent = { canvasViewRef?.jumpToWhiteboardContent() },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 86.dp)
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        minimapMaskRect = RectF(b.left, b.top, b.right, b.bottom)
                     }
-                },
-                update = { view ->
-                    canvasViewRef = view
-                    view.setToolAndConfig(uiState.activeTool, uiState.config)
-                    view.bindNotebookPages(
-                        notebookId = notebook.id,
-                        pages = uiState.openPages,
-                        activePageIndex = uiState.currentPageIndex,
-                        flowMode = flowMode,
-                        isWhiteboard = isWhiteboard,
-                        resetViewport = false
-                    )
-                    if (lastHandledScrollNonce != uiState.scrollToPageNonce) {
-                        lastHandledScrollNonce = uiState.scrollToPageNonce
-                        view.scrollToPage(uiState.scrollTargetPageIndex)
-                    }
-                }
             )
+        } else {
+            minimapMaskRect = null
+        }
 
-            // Whiteboard Minimap (Bottom-Left)
-            val minimap = uiState.minimapState
-            if (isWhiteboard && minimap != null && !isFocusMode) {
-                WhiteboardMinimapCard(
-                    minimap = minimap,
-                    onJumpToContent = { canvasViewRef?.jumpToWhiteboardContent() },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 16.dp, bottom = 84.dp)
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            minimapMaskRect = RectF(b.left, b.top, b.right, b.bottom)
-                        }
-                )
-            } else {
-                minimapMaskRect = null
+        // Focus Mode Exit Pill (Top-Right)
+        if (isFocusMode) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                shadowElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        topRightPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { canvasViewRef?.undo() }, enabled = uiState.canUndo, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.Undo, "Undo", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { viewModel.toggleZoomLock() }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            if (uiState.config.zoomLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                            "Zoom Lock",
+                            tint = if (uiState.config.zoomLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(onClick = { isFocusMode = false }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.FullscreenExit, "Exit Focus", modifier = Modifier.size(18.dp))
+                    }
+                }
             }
+        }
 
-            // Focus Mode Exit Pill (Top-Right)
-            if (isFocusMode) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 6.dp,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(14.dp)
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            toolDockMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+        // Context Action Pill (Lasso / Selected Object) sits below Top Center Capsule
+        val selText = uiState.selectedTextBox
+        val selImg = uiState.selectedImage
+        val selSticker = uiState.selectedSticker
+        val selTape = uiState.selectedTape
+        val hasContextPill = !uiState.lassoSelection.isEmpty ||
+            (selText != null && uiState.activeTool == EditorTool.TEXT) ||
+            (selImg != null && uiState.activeTool == EditorTool.IMAGE) ||
+            (selSticker != null && uiState.activeTool == EditorTool.STICKER) ||
+            (selTape != null && uiState.activeTool == EditorTool.TAPE)
+
+        if (hasContextPill && !isFocusMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 68.dp)
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        contextPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    }
+            ) {
+                if (!uiState.lassoSelection.isEmpty) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        shadowElevation = 6.dp,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("${uiState.lassoSelection.count} selected", style = MaterialTheme.typography.labelMedium)
+                            Box {
+                                TextButton(onClick = { showLassoRecolorMenu = true }) {
+                                    Icon(Icons.Default.Palette, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Color")
+                                }
+                                DropdownMenu(expanded = showLassoRecolorMenu, onDismissRequest = { showLassoRecolorMenu = false }) {
+                                    Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        uiState.config.penColorSwatches.forEach { c ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(c))
+                                                    .border(1.dp, Color.Gray, CircleShape)
+                                                    .clickable {
+                                                        showLassoRecolorMenu = false
+                                                        canvasViewRef?.recolorLassoSelection(c)
+                                                    }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            TextButton(onClick = { canvasViewRef?.duplicateLassoSelection() }) {
+                                Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Duplicate")
+                            }
+                            TextButton(onClick = { canvasViewRef?.deleteLassoSelection() }) {
+                                Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                            IconButton(onClick = { canvasViewRef?.clearLassoSelection() }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Done", modifier = Modifier.size(18.dp))
+                            }
                         }
+                    }
+                } else if (selText != null && uiState.activeTool == EditorTool.TEXT) {
+                    val matchedUrl = URL_REGEX.find(selText.text)?.value
+                    Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { editingTextBox = selText to false }) {
+                                Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text("Edit")
+                            }
+                            if (matchedUrl != null) {
+                                TextButton(onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, matchedUrl.toUri())) }
+                                }) {
+                                    Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp)); Text("Open Link")
+                                }
+                            }
+                            TextButton(onClick = { canvasViewRef?.toggleTextBoxLock(selText.id) }) {
+                                Icon(if (selText.locked) Icons.Default.Lock else Icons.Default.LockOpen, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text(if (selText.locked) "Unlock" else "Lock")
+                            }
+                            TextButton(onClick = { canvasViewRef?.deleteTextBox(selText.id) }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                } else if (selImg != null && uiState.activeTool == EditorTool.IMAGE) {
+                    Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { croppingImage = selImg }) {
+                                Icon(Icons.Default.Crop, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text("Crop")
+                            }
+                            TextButton(onClick = { canvasViewRef?.toggleImageLock(selImg.id) }) {
+                                Icon(if (selImg.locked) Icons.Default.Lock else Icons.Default.LockOpen, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text(if (selImg.locked) "Unlock" else "Lock")
+                            }
+                            TextButton(onClick = { canvasViewRef?.deleteImageItem(selImg.id) }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                } else if (selSticker != null && uiState.activeTool == EditorTool.STICKER) {
+                    Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { editingSticker = selSticker }) {
+                                Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text("Caption")
+                            }
+                            TextButton(onClick = { canvasViewRef?.toggleStickerLock(selSticker.id) }) {
+                                Icon(if (selSticker.locked) Icons.Default.Lock else Icons.Default.LockOpen, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text(if (selSticker.locked) "Unlock" else "Lock")
+                            }
+                            TextButton(onClick = { canvasViewRef?.deleteSticker(selSticker.id) }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                } else if (selTape != null && uiState.activeTool == EditorTool.TAPE) {
+                    Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tap tape to reveal/hide", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                            TextButton(onClick = { canvasViewRef?.deleteTape(selTape.id) }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            contextPillMaskRect = null
+        }
+
+        // Sleek Floating Ink & Pressure Studio Popover (above floating bottom capsule)
+        if (showBrushPopover && !isFocusMode && (uiState.activeTool == EditorTool.PEN || uiState.activeTool == EditorTool.HIGHLIGHTER)) {
+            val isHl = uiState.activeTool == EditorTool.HIGHLIGHTER
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 12.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
+                    .widthIn(max = 470.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        brushPopoverMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    }
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { canvasViewRef?.undo() }, enabled = uiState.canUndo, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, "Undo", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { viewModel.toggleZoomLock() }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                if (uiState.config.zoomLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                "Zoom Lock",
-                                tint = if (uiState.config.zoomLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        IconButton(onClick = { isFocusMode = false }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.FullscreenExit, "Exit Focus", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-
-            // Context Action Pill (Lasso / Selected Object)
-            val selText = uiState.selectedTextBox
-            val selImg = uiState.selectedImage
-            val selSticker = uiState.selectedSticker
-            val selTape = uiState.selectedTape
-            val hasContextPill = !uiState.lassoSelection.isEmpty ||
-                (selText != null && uiState.activeTool == EditorTool.TEXT) ||
-                (selImg != null && uiState.activeTool == EditorTool.IMAGE) ||
-                (selSticker != null && uiState.activeTool == EditorTool.STICKER) ||
-                (selTape != null && uiState.activeTool == EditorTool.TAPE)
-
-            if (hasContextPill && !isFocusMode) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp)
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            contextPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
-                        }
-                ) {
-                    if (!uiState.lassoSelection.isEmpty) {
-                        Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text("${uiState.lassoSelection.count} selected", style = MaterialTheme.typography.labelMedium)
-                                Box {
-                                    TextButton(onClick = { showLassoRecolorMenu = true }) {
-                                        Icon(Icons.Default.Palette, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Color")
-                                    }
-                                    DropdownMenu(expanded = showLassoRecolorMenu, onDismissRequest = { showLassoRecolorMenu = false }) {
-                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            uiState.config.penColorSwatches.forEach { c ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(26.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(c))
-                                                        .border(1.dp, Color.Gray, CircleShape)
-                                                        .clickable {
-                                                            showLassoRecolorMenu = false
-                                                            canvasViewRef?.recolorLassoSelection(c)
-                                                        }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                TextButton(onClick = { canvasViewRef?.duplicateLassoSelection() }) {
-                                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Duplicate")
-                                }
-                                TextButton(onClick = { canvasViewRef?.deleteLassoSelection() }) {
-                                    Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                                IconButton(onClick = { canvasViewRef?.clearLassoSelection() }, modifier = Modifier.size(30.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Done", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    } else if (selText != null && uiState.activeTool == EditorTool.TEXT) {
-                        val matchedUrl = URL_REGEX.find(selText.text)?.value
-                        Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
-                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { editingTextBox = selText to false }) {
-                                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp)); Text("Edit")
-                                }
-                                if (matchedUrl != null) {
-                                    TextButton(onClick = {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, matchedUrl.toUri())) }
-                                    }) {
-                                        Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp)); Text("Open Link")
-                                    }
-                                }
-                                TextButton(onClick = { canvasViewRef?.toggleTextBoxLock(selText.id) }) {
-                                    Icon(if (selText.locked) Icons.Default.Lock else Icons.Default.LockOpen, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp)); Text(if (selText.locked) "Unlock" else "Lock")
-                                }
-                                TextButton(onClick = { canvasViewRef?.deleteTextBox(selText.id) }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    } else if (selImg != null && uiState.activeTool == EditorTool.IMAGE) {
-                        Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
-                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { croppingImage = selImg }) {
-                                    Icon(Icons.Default.Crop, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp)); Text("Crop")
-                                }
-                                TextButton(onClick = { canvasViewRef?.toggleImageLock(selImg.id) }) {
-                                    Icon(if (selImg.locked) Icons.Default.Lock else Icons.Default.LockOpen, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp)); Text(if (selImg.locked) "Unlock" else "Lock")
-                                }
-                                TextButton(onClick = { canvasViewRef?.deleteImageItem(selImg.id) }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    } else if (selSticker != null && uiState.activeTool == EditorTool.STICKER) {
-                        Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
-                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { editingSticker = selSticker }) {
-                                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp)); Text("Caption")
-                                }
-                                TextButton(onClick = { canvasViewRef?.toggleStickerLock(selSticker.id) }) {
-                                    Icon(if (selSticker.locked) Icons.Default.Lock else Icons.Default.LockOpen, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp)); Text(if (selSticker.locked) "Unlock" else "Lock")
-                                }
-                                TextButton(onClick = { canvasViewRef?.deleteSticker(selSticker.id) }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    } else if (selTape != null && uiState.activeTool == EditorTool.TAPE) {
-                        Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {
-                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Tap tape to reveal/hide", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
-                                TextButton(onClick = { canvasViewRef?.deleteTape(selTape.id) }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                contextPillMaskRect = null
-            }
-
-            // Sleek Floating Ink & Thickness Popover (above floating bottom capsule)
-            if (showBrushPopover && !isFocusMode && (uiState.activeTool == EditorTool.PEN || uiState.activeTool == EditorTool.HIGHLIGHTER)) {
-                val isHl = uiState.activeTool == EditorTool.HIGHLIGHTER
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 10.dp,
-                    tonalElevation = 4.dp,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 86.dp)
-                        .widthIn(max = 460.dp)
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            brushPopoverMaskRect = RectF(b.left, b.top, b.right, b.bottom)
-                        }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Column {
                             Text(
-                                text = if (isHl) "Highlighter Stroke" else "${uiState.config.activePenStyle.label} Pen · ${uiState.config.pressureSensitivity.label} Pressure",
+                                text = if (isHl) "Highlighter Studio" else "${uiState.config.activePenStyle.label} Pen Studio",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            IconButton(onClick = { showBrushPopover = false }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, "Close", modifier = Modifier.size(16.dp))
+                            if (!isHl) {
+                                Text(
+                                    text = "Moto Pen Pressure: ${uiState.config.pressureSensitivity.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
-
-                        if (!isHl) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(PenStyle.PRESSURE_PEN, PenStyle.BALLPOINT_PEN, PenStyle.DASHED_PEN).forEach { style ->
-                                    FilterChip(
-                                        selected = uiState.config.activePenStyle == style,
-                                        onClick = { viewModel.selectPenStyle(style) },
-                                        label = { Text(if (style == PenStyle.PRESSURE_PEN) "Fountain (Pressure)" else style.label, fontSize = 12.sp) }
-                                    )
-                                }
-                            }
+                        IconButton(onClick = { showBrushPopover = false }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, "Close", modifier = Modifier.size(16.dp))
                         }
+                    }
 
-                        val activeVal = if (isHl) {
-                            uiState.config.highlighterSize
-                        } else {
-                            uiState.config.thicknessPresets.getOrElse(uiState.config.activeThicknessIndex) { 5.6f }
+                    if (!isHl) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(PenStyle.PRESSURE_PEN, PenStyle.BALLPOINT_PEN, PenStyle.DASHED_PEN).forEach { style ->
+                                FilterChip(
+                                    selected = uiState.config.activePenStyle == style,
+                                    onClick = { viewModel.selectPenStyle(style) },
+                                    label = { Text(if (style == PenStyle.PRESSURE_PEN) "Pressure Pen" else style.label, fontSize = 12.sp) }
+                                )
+                            }
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            val tenth = (activeVal * 10f).roundToInt()
-                            Text(
-                                text = "Stroke Width: ${tenth / 10}.${tenth % 10} px",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                            Text(
-                                text = if (isHl) "10 – 72 px" else "Slot ${uiState.config.activeThicknessIndex + 1} (0.8 – 24 px)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Slider(
-                            value = activeVal,
-                            onValueChange = { v ->
-                                if (isHl) viewModel.setHighlighterSize(v) else viewModel.setSelectedPresetThickness(v)
-                            },
-                            valueRange = if (isHl) 10f..72f else 0.8f..24f
-                        )
-
-                        // All 12 Colors
-                        EXTRA_COLORS.chunked(6).forEach { rowColors ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                rowColors.forEach { c ->
-                                    val cur = if (isHl) uiState.config.highlighterColorArgb else uiState.config.activeColorArgb
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(c))
-                                            .border(
-                                                width = if (cur == c) 2.5.dp else 1.dp,
-                                                color = if (cur == c) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
-                                                shape = CircleShape
-                                            )
-                                            .clickable { viewModel.selectActiveColor(c) }
-                                    )
-                                }
+                            Text("Pressure:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            PressureSensitivity.entries.forEach { sens ->
+                                FilterChip(
+                                    selected = uiState.config.pressureSensitivity == sens,
+                                    onClick = { viewModel.setPressureSensitivity(sens) },
+                                    label = { Text(sens.label, fontSize = 11.5.sp) }
+                                )
                             }
                         }
                     }
-                }
-            } else {
-                brushPopoverMaskRect = null
-            }
 
-            // Sleek Floating Bottom Center Ink & Tool Capsule (hidden in Focus Mode)
-            if (!isFocusMode) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    shadowElevation = 8.dp,
-                    tonalElevation = 3.dp,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            toolDockMaskRect = RectF(b.left, b.top, b.right, b.bottom)
-                        }
-                ) {
+                    val activeVal = if (isHl) {
+                        uiState.config.highlighterSize
+                    } else {
+                        uiState.config.thicknessPresets.getOrElse(uiState.config.activeThicknessIndex) { 5.6f }
+                    }
                     Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        uiState.config.visibleToolbarTools.forEach { tool ->
-                            when (tool) {
-                                EditorTool.PEN -> CapsuleToolButton(
-                                    icon = Icons.Default.Edit,
-                                    label = uiState.config.activePenStyle.takeIf { it != PenStyle.HIGHLIGHTER }?.label ?: "Pen",
-                                    selected = uiState.activeTool == EditorTool.PEN,
-                                    onClick = {
-                                        if (uiState.activeTool == EditorTool.PEN) {
-                                            showBrushPopover = !showBrushPopover
-                                        } else {
-                                            showBrushPopover = false
-                                            if (uiState.config.activePenStyle == PenStyle.HIGHLIGHTER) {
-                                                viewModel.selectPenStyle(PenStyle.PRESSURE_PEN)
-                                            } else {
-                                                viewModel.setTool(EditorTool.PEN)
-                                            }
-                                        }
-                                    }
-                                )
+                        val tenth = (activeVal * 10f).roundToInt()
+                        Text(
+                            text = "Stroke Weight: ${tenth / 10}.${tenth % 10} px",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            text = if (isHl) "10 – 72 px" else "Preset ${uiState.config.activeThicknessIndex + 1} of 5",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Slider(
+                        value = activeVal,
+                        onValueChange = { v ->
+                            if (isHl) viewModel.setHighlighterSize(v) else viewModel.setSelectedPresetThickness(v)
+                        },
+                        valueRange = if (isHl) 10f..72f else 0.8f..24f
+                    )
 
-                                EditorTool.HIGHLIGHTER -> CapsuleToolButton(
-                                    icon = Icons.Default.BorderColor,
-                                    label = "Highlight",
-                                    selected = uiState.activeTool == EditorTool.HIGHLIGHTER,
-                                    onClick = {
-                                        if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
-                                            showBrushPopover = !showBrushPopover
-                                        } else {
-                                            showBrushPopover = false
-                                            viewModel.setTool(EditorTool.HIGHLIGHTER)
-                                        }
-                                    }
-                                )
-
-                                EditorTool.ERASER -> Box {
-                                    CapsuleToolButton(
-                                        icon = Icons.Default.AutoFixHigh,
-                                        label = "Eraser",
-                                        selected = uiState.activeTool == EditorTool.ERASER,
-                                        onClick = {
-                                            showBrushPopover = false
-                                            if (uiState.activeTool == EditorTool.ERASER) showEraserMenu = true
-                                            else viewModel.setTool(EditorTool.ERASER)
-                                        }
-                                    )
-                                    DropdownMenu(expanded = showEraserMenu, onDismissRequest = { showEraserMenu = false }) {
-                                        EraserMode.entries.forEach { mode ->
-                                            DropdownMenuItem(
-                                                text = { Text(mode.label, fontWeight = if (uiState.config.eraserMode == mode) FontWeight.Bold else FontWeight.Normal) },
-                                                onClick = { viewModel.setEraserMode(mode); showEraserMenu = false }
-                                            )
-                                        }
-                                        HorizontalDivider()
-                                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                                            Text("Eraser Radius (${uiState.config.eraserRadius.roundToInt()}px)", fontSize = 12.sp)
-                                            Slider(
-                                                value = uiState.config.eraserRadius,
-                                                onValueChange = { viewModel.setEraserRadius(it) },
-                                                valueRange = 10f..64f,
-                                                modifier = Modifier.width(180.dp)
-                                            )
-                                        }
-                                        HorizontalDivider()
-                                        DropdownMenuItem(
-                                            text = { Text("Clear Page", color = MaterialTheme.colorScheme.error) },
-                                            leadingIcon = { Icon(Icons.Default.DeleteSweep, null, tint = MaterialTheme.colorScheme.error) },
-                                            onClick = { showEraserMenu = false; confirmClearPage = true }
+                    // All 12 Colors with check indicator
+                    EXTRA_COLORS.chunked(6).forEach { rowColors ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowColors.forEach { c ->
+                                val cur = if (isHl) uiState.config.highlighterColorArgb else uiState.config.activeColorArgb
+                                val selected = cur == c
+                                val isLightSwatch = c == 0xFFF8FAFC
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(c))
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.45f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable { viewModel.selectActiveColor(c) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected Color",
+                                            tint = if (isLightSwatch) Color(0xFF0F172A) else Color.White,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            brushPopoverMaskRect = null
+        }
 
-                                EditorTool.LASSO -> CapsuleToolButton(
-                                    icon = Icons.Default.Gesture,
-                                    label = "Lasso",
-                                    selected = uiState.activeTool == EditorTool.LASSO,
-                                    onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.LASSO) }
-                                )
-
-                                EditorTool.SHAPE -> Box {
-                                    CapsuleToolButton(
-                                        icon = Icons.Default.Category,
-                                        label = uiState.config.shapeKind.label,
-                                        selected = uiState.activeTool == EditorTool.SHAPE,
-                                        onClick = {
-                                            showBrushPopover = false
-                                            if (uiState.activeTool == EditorTool.SHAPE) showShapeMenu = true
-                                            else viewModel.setTool(EditorTool.SHAPE)
+        // Sleek Floating Bottom-Center Studio Dock (Icon pills + 5 weights + colors + Stylus toggle)
+        if (!isFocusMode) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                shadowElevation = 10.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(28.dp))
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        toolDockMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    uiState.config.visibleToolbarTools.forEach { tool ->
+                        when (tool) {
+                            EditorTool.PEN -> CapsuleToolButton(
+                                icon = Icons.Default.Edit,
+                                label = uiState.config.activePenStyle.takeIf { it != PenStyle.HIGHLIGHTER }?.label ?: "Pen",
+                                selected = uiState.activeTool == EditorTool.PEN,
+                                onClick = {
+                                    if (uiState.activeTool == EditorTool.PEN) {
+                                        showBrushPopover = !showBrushPopover
+                                    } else {
+                                        showBrushPopover = false
+                                        if (uiState.config.activePenStyle == PenStyle.HIGHLIGHTER) {
+                                            viewModel.selectPenStyle(PenStyle.PRESSURE_PEN)
+                                        } else {
+                                            viewModel.setTool(EditorTool.PEN)
                                         }
+                                    }
+                                }
+                            )
+
+                            EditorTool.HIGHLIGHTER -> CapsuleToolButton(
+                                icon = Icons.Default.BorderColor,
+                                label = "Highlight",
+                                selected = uiState.activeTool == EditorTool.HIGHLIGHTER,
+                                onClick = {
+                                    if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
+                                        showBrushPopover = !showBrushPopover
+                                    } else {
+                                        showBrushPopover = false
+                                        viewModel.setTool(EditorTool.HIGHLIGHTER)
+                                    }
+                                }
+                            )
+
+                            EditorTool.ERASER -> Box {
+                                CapsuleToolButton(
+                                    icon = Icons.Default.AutoFixHigh,
+                                    label = "Eraser",
+                                    selected = uiState.activeTool == EditorTool.ERASER,
+                                    onClick = {
+                                        showBrushPopover = false
+                                        if (uiState.activeTool == EditorTool.ERASER) showEraserMenu = true
+                                        else viewModel.setTool(EditorTool.ERASER)
+                                    }
+                                )
+                                DropdownMenu(expanded = showEraserMenu, onDismissRequest = { showEraserMenu = false }) {
+                                    EraserMode.entries.forEach { mode ->
+                                        DropdownMenuItem(
+                                            text = { Text(mode.label, fontWeight = if (uiState.config.eraserMode == mode) FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = { viewModel.setEraserMode(mode); showEraserMenu = false }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                        Text("Eraser Radius (${uiState.config.eraserRadius.roundToInt()}px)", fontSize = 12.sp)
+                                        Slider(
+                                            value = uiState.config.eraserRadius,
+                                            onValueChange = { viewModel.setEraserRadius(it) },
+                                            valueRange = 10f..64f,
+                                            modifier = Modifier.width(180.dp)
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Clear Page", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(Icons.Default.DeleteSweep, null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = { showEraserMenu = false; confirmClearPage = true }
                                     )
-                                    DropdownMenu(expanded = showShapeMenu, onDismissRequest = { showShapeMenu = false }) {
-                                        ShapeKind.entries.forEach { kind ->
-                                            DropdownMenuItem(
-                                                text = { Text(kind.label, fontWeight = if (uiState.config.shapeKind == kind) FontWeight.Bold else FontWeight.Normal) },
-                                                onClick = { showShapeMenu = false; viewModel.setShapeKind(kind) }
+                                }
+                            }
+
+                            EditorTool.LASSO -> CapsuleToolButton(
+                                icon = Icons.Default.Gesture,
+                                label = "Lasso",
+                                selected = uiState.activeTool == EditorTool.LASSO,
+                                onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.LASSO) }
+                            )
+
+                            EditorTool.SHAPE -> Box {
+                                CapsuleToolButton(
+                                    icon = Icons.Default.Category,
+                                    label = uiState.config.shapeKind.label,
+                                    selected = uiState.activeTool == EditorTool.SHAPE,
+                                    onClick = {
+                                        showBrushPopover = false
+                                        if (uiState.activeTool == EditorTool.SHAPE) showShapeMenu = true
+                                        else viewModel.setTool(EditorTool.SHAPE)
+                                    }
+                                )
+                                DropdownMenu(expanded = showShapeMenu, onDismissRequest = { showShapeMenu = false }) {
+                                    ShapeKind.entries.forEach { kind ->
+                                        DropdownMenuItem(
+                                            text = { Text(kind.label, fontWeight = if (uiState.config.shapeKind == kind) FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = { showShapeMenu = false; viewModel.setShapeKind(kind) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            EditorTool.TAPE -> Box {
+                                CapsuleToolButton(
+                                    icon = Icons.Default.Flip,
+                                    label = "Tape",
+                                    selected = uiState.activeTool == EditorTool.TAPE,
+                                    onClick = {
+                                        showBrushPopover = false
+                                        if (uiState.activeTool == EditorTool.TAPE) showTapeMenu = true
+                                        else viewModel.setTool(EditorTool.TAPE)
+                                    }
+                                )
+                                DropdownMenu(expanded = showTapeMenu, onDismissRequest = { showTapeMenu = false }) {
+                                    Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TAPE_COLORS.forEach { c ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(c))
+                                                    .border(
+                                                        width = if (uiState.config.tapeColorArgb == c) 2.5.dp else 1.dp,
+                                                        color = if (uiState.config.tapeColorArgb == c) MaterialTheme.colorScheme.primary else Color.Gray,
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable { viewModel.setTapeColor(c); showTapeMenu = false }
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("Reveal All Tape") }, onClick = { showTapeMenu = false; canvasViewRef?.revealAllTapes(true) })
+                                    DropdownMenuItem(text = { Text("Hide All Tape") }, onClick = { showTapeMenu = false; canvasViewRef?.revealAllTapes(false) })
+                                }
+                            }
+
+                            EditorTool.STICKER -> CapsuleToolButton(
+                                icon = Icons.Default.EmojiEmotions,
+                                label = "Stickers",
+                                selected = uiState.activeTool == EditorTool.STICKER,
+                                onClick = {
+                                    showBrushPopover = false
+                                    viewModel.setTool(EditorTool.STICKER)
+                                    showStickerPicker = true
+                                }
+                            )
+
+                            EditorTool.TEXT -> CapsuleToolButton(
+                                icon = Icons.Default.TextFields,
+                                label = "Text",
+                                selected = uiState.activeTool == EditorTool.TEXT,
+                                onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.TEXT) }
+                            )
+
+                            EditorTool.IMAGE -> CapsuleToolButton(
+                                icon = Icons.Default.Image,
+                                label = "Image",
+                                selected = uiState.activeTool == EditorTool.IMAGE,
+                                onClick = {
+                                    showBrushPopover = false
+                                    viewModel.setTool(EditorTool.IMAGE)
+                                    imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                            )
+
+                            EditorTool.LASER -> CapsuleToolButton(
+                                icon = Icons.Default.Flare,
+                                label = "Laser",
+                                selected = uiState.activeTool == EditorTool.LASER,
+                                onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.LASER) }
+                            )
+
+                            EditorTool.PAN -> CapsuleToolButton(
+                                icon = Icons.Default.PanTool,
+                                label = "Pan",
+                                selected = uiState.activeTool == EditorTool.PAN,
+                                onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.PAN) }
+                            )
+                        }
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(24.dp).padding(horizontal = 5.dp))
+
+                    // 5 Thickness Weight Dots (Pen & Highlighter)
+                    if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
+                        uiState.config.highlighterThicknessPresets.forEach { w ->
+                            val active = abs(uiState.config.highlighterSize - w) < 3.5f
+                            ThicknessDot(
+                                dotDiameterDp = (w / 3.2f).coerceIn(7f, 20f),
+                                color = Color(uiState.config.highlighterColorArgb),
+                                selected = active,
+                                onClick = {
+                                    if (active) showBrushPopover = !showBrushPopover
+                                    else viewModel.setHighlighterSize(w)
+                                }
+                            )
+                        }
+                    } else {
+                        uiState.config.thicknessPresets.forEachIndexed { idx, w ->
+                            val active = uiState.config.activeThicknessIndex == idx
+                            ThicknessDot(
+                                dotDiameterDp = (w * 1.45f).coerceIn(5.5f, 19f),
+                                color = Color(uiState.config.activeColorArgb),
+                                selected = active,
+                                onClick = {
+                                    if (active && uiState.activeTool == EditorTool.PEN) {
+                                        showBrushPopover = !showBrushPopover
+                                    } else {
+                                        viewModel.selectThicknessIndex(idx)
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(24.dp).padding(horizontal = 5.dp))
+
+                    // Quick Color Swatches
+                    val swatches = if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
+                        uiState.config.highlighterSwatches
+                    } else {
+                        uiState.config.penColorSwatches
+                    }
+                    val currentColor = if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
+                        uiState.config.highlighterColorArgb
+                    } else {
+                        uiState.config.activeColorArgb
+                    }
+                    swatches.forEach { swatchArgb ->
+                        val selected = currentColor == swatchArgb
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .size(if (selected) 26.dp else 20.dp)
+                                .clip(CircleShape)
+                                .background(Color(swatchArgb))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
+                                    shape = CircleShape
+                                )
+                                .clickable { viewModel.selectActiveColor(swatchArgb) }
+                        )
+                    }
+
+                    Box {
+                        IconButton(onClick = { showExtraColorsMenu = true }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Default.Palette, "More Colors", modifier = Modifier.size(17.dp))
+                        }
+                        DropdownMenu(expanded = showExtraColorsMenu, onDismissRequest = { showExtraColorsMenu = false }) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Ink Palette", style = MaterialTheme.typography.labelMedium)
+                                EXTRA_COLORS.chunked(4).forEach { rowColors ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        rowColors.forEach { c ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(c))
+                                                    .border(1.dp, Color.Gray, CircleShape)
+                                                    .clickable {
+                                                        viewModel.selectActiveColor(c)
+                                                        showExtraColorsMenu = false
+                                                    }
                                             )
                                         }
                                     }
                                 }
-
-                                EditorTool.TAPE -> Box {
-                                    CapsuleToolButton(
-                                        icon = Icons.Default.Flip,
-                                        label = "Tape",
-                                        selected = uiState.activeTool == EditorTool.TAPE,
-                                        onClick = {
-                                            showBrushPopover = false
-                                            if (uiState.activeTool == EditorTool.TAPE) showTapeMenu = true
-                                            else viewModel.setTool(EditorTool.TAPE)
-                                        }
-                                    )
-                                    DropdownMenu(expanded = showTapeMenu, onDismissRequest = { showTapeMenu = false }) {
-                                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TAPE_COLORS.forEach { c ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(26.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(c))
-                                                        .border(
-                                                            width = if (uiState.config.tapeColorArgb == c) 2.5.dp else 1.dp,
-                                                            color = if (uiState.config.tapeColorArgb == c) MaterialTheme.colorScheme.primary else Color.Gray,
-                                                            shape = CircleShape
-                                                        )
-                                                        .clickable { viewModel.setTapeColor(c); showTapeMenu = false }
-                                                )
-                                            }
-                                        }
-                                        HorizontalDivider()
-                                        DropdownMenuItem(text = { Text("Reveal All Tape") }, onClick = { showTapeMenu = false; canvasViewRef?.revealAllTapes(true) })
-                                        DropdownMenuItem(text = { Text("Hide All Tape") }, onClick = { showTapeMenu = false; canvasViewRef?.revealAllTapes(false) })
-                                    }
-                                }
-
-                                EditorTool.STICKER -> CapsuleToolButton(
-                                    icon = Icons.Default.EmojiEmotions,
-                                    label = "Stickers",
-                                    selected = uiState.activeTool == EditorTool.STICKER,
-                                    onClick = {
-                                        showBrushPopover = false
-                                        viewModel.setTool(EditorTool.STICKER)
-                                        showStickerPicker = true
-                                    }
-                                )
-
-                                EditorTool.TEXT -> CapsuleToolButton(
-                                    icon = Icons.Default.TextFields,
-                                    label = "Text",
-                                    selected = uiState.activeTool == EditorTool.TEXT,
-                                    onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.TEXT) }
-                                )
-
-                                EditorTool.IMAGE -> CapsuleToolButton(
-                                    icon = Icons.Default.Image,
-                                    label = "Image",
-                                    selected = uiState.activeTool == EditorTool.IMAGE,
-                                    onClick = {
-                                        showBrushPopover = false
-                                        viewModel.setTool(EditorTool.IMAGE)
-                                        imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    }
-                                )
-
-                                EditorTool.LASER -> CapsuleToolButton(
-                                    icon = Icons.Default.Flare,
-                                    label = "Laser",
-                                    selected = uiState.activeTool == EditorTool.LASER,
-                                    onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.LASER) }
-                                )
-
-                                EditorTool.PAN -> CapsuleToolButton(
-                                    icon = Icons.Default.PanTool,
-                                    label = "Pan",
-                                    selected = uiState.activeTool == EditorTool.PAN,
-                                    onClick = { showBrushPopover = false; viewModel.setTool(EditorTool.PAN) }
-                                )
                             }
                         }
+                    }
 
-                        VerticalDivider(modifier = Modifier.height(26.dp).padding(horizontal = 6.dp))
+                    VerticalDivider(modifier = Modifier.height(24.dp).padding(horizontal = 5.dp))
 
-                        // 5 Thickness Weight Slots (Pen & Highlighter)
-                        if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
-                            uiState.config.highlighterThicknessPresets.forEach { w ->
-                                val active = abs(uiState.config.highlighterSize - w) < 3.5f
-                                ThicknessDot(
-                                    dotDiameterDp = (w / 3.2f).coerceIn(7f, 20f),
-                                    color = Color(uiState.config.highlighterColorArgb),
-                                    selected = active,
-                                    onClick = {
-                                        if (active) showBrushPopover = !showBrushPopover
-                                        else viewModel.setHighlighterSize(w)
-                                    }
-                                )
-                            }
+                    // Sleek Stylus-Only Palm Rejection Toggle Pill
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (uiState.config.stylusOnlyMode) {
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            uiState.config.thicknessPresets.forEachIndexed { idx, w ->
-                                val active = uiState.config.activeThicknessIndex == idx
-                                ThicknessDot(
-                                    dotDiameterDp = (w * 1.45f).coerceIn(5.5f, 19f),
-                                    color = Color(uiState.config.activeColorArgb),
-                                    selected = active,
-                                    onClick = {
-                                        if (active && uiState.activeTool == EditorTool.PEN) {
-                                            showBrushPopover = !showBrushPopover
-                                        } else {
-                                            viewModel.selectThicknessIndex(idx)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-
-                        VerticalDivider(modifier = Modifier.height(26.dp).padding(horizontal = 6.dp))
-
-                        // Quick Color Swatches
-                        val swatches = if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
-                            uiState.config.highlighterSwatches
-                        } else {
-                            uiState.config.penColorSwatches
-                        }
-                        val currentColor = if (uiState.activeTool == EditorTool.HIGHLIGHTER) {
-                            uiState.config.highlighterColorArgb
-                        } else {
-                            uiState.config.activeColorArgb
-                        }
-                        swatches.forEach { swatchArgb ->
-                            val selected = currentColor == swatchArgb
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 2.dp)
-                                    .size(if (selected) 26.dp else 20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(swatchArgb))
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable { viewModel.selectActiveColor(swatchArgb) }
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { viewModel.toggleStylusOnlyMode() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.config.stylusOnlyMode) Icons.Default.Draw else Icons.Default.PanTool,
+                                contentDescription = "Palm Rejection Mode",
+                                tint = if (uiState.config.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (uiState.config.stylusOnlyMode) "Stylus" else "Touch",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.config.stylusOnlyMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-
-                        Box {
-                            IconButton(onClick = { showExtraColorsMenu = true }, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Default.Palette, "More Colors", modifier = Modifier.size(17.dp))
-                            }
-                            DropdownMenu(expanded = showExtraColorsMenu, onDismissRequest = { showExtraColorsMenu = false }) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Ink Palette", style = MaterialTheme.typography.labelMedium)
-                                    EXTRA_COLORS.chunked(4).forEach { rowColors ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            rowColors.forEach { c ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(28.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(c))
-                                                        .border(1.dp, Color.Gray, CircleShape)
-                                                        .clickable {
-                                                            viewModel.selectActiveColor(c)
-                                                            showExtraColorsMenu = false
-                                                        }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        VerticalDivider(modifier = Modifier.height(26.dp).padding(horizontal = 6.dp))
-
-                        FilterChip(
-                            selected = uiState.config.stylusOnlyMode,
-                            onClick = { viewModel.toggleStylusOnlyMode() },
-                            label = { Text(if (uiState.config.stylusOnlyMode) "Pen" else "Touch", fontSize = 11.sp) }
-                        )
                     }
                 }
             }
+        }
 
-            // Book Mode / Quick Page Jump Pill (Bottom-Right, hidden in Focus or Whiteboard)
-            if (!isWhiteboard && !isFocusMode) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 84.dp)
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            pageNavMaskRect = RectF(b.left, b.top, b.right, b.bottom)
-                        },
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 5.dp,
-                    tonalElevation = 3.dp,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+        // Book Mode / Quick Page Jump Pill (Bottom-Right, hidden in Focus or Whiteboard)
+        if (!isWhiteboard && !isFocusMode) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 86.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInWindow()
+                        pageNavMaskRect = RectF(b.left, b.top, b.right, b.bottom)
+                    },
+                shape = RoundedCornerShape(22.dp),
+                shadowElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = { viewModel.selectPage(uiState.currentPageIndex - 1) },
+                        enabled = uiState.currentPageIndex > 0,
+                        modifier = Modifier.size(30.dp)
                     ) {
-                        IconButton(
-                            onClick = { viewModel.selectPage(uiState.currentPageIndex - 1) },
-                            enabled = uiState.currentPageIndex > 0,
-                            modifier = Modifier.size(30.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous Page", modifier = Modifier.size(18.dp))
-                        }
-                        Text(
-                            text = "${uiState.currentPageIndex + 1}/${uiState.openPages.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier
-                                .clickable { showThumbnailsDialog = true }
-                                .padding(horizontal = 4.dp)
-                        )
-                        IconButton(
-                            onClick = { viewModel.selectPage(uiState.currentPageIndex + 1) },
-                            enabled = uiState.currentPageIndex < uiState.openPages.lastIndex,
-                            modifier = Modifier.size(30.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next Page", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = { viewModel.addPage(insertAfterCurrent = true) },
-                            modifier = Modifier.size(30.dp)
-                        ) {
-                            Icon(Icons.Default.Add, "Add Page", modifier = Modifier.size(17.dp))
-                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous Page", modifier = Modifier.size(18.dp))
+                    }
+                    Text(
+                        text = "${uiState.currentPageIndex + 1}/${uiState.openPages.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .clickable { showThumbnailsDialog = true }
+                            .padding(horizontal = 4.dp)
+                    )
+                    IconButton(
+                        onClick = { viewModel.selectPage(uiState.currentPageIndex + 1) },
+                        enabled = uiState.currentPageIndex < uiState.openPages.lastIndex,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next Page", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { viewModel.addPage(insertAfterCurrent = true) },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(Icons.Default.Add, "Add Page", modifier = Modifier.size(17.dp))
                     }
                 }
-            } else {
-                pageNavMaskRect = null
             }
+        } else {
+            pageNavMaskRect = null
         }
     }
 
@@ -1671,11 +1830,18 @@ private fun CapsuleToolButton(
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(18.dp))
-        Text(text = label, fontSize = 9.5.sp, color = fg, maxLines = 1)
+        Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
+        Box(
+            modifier = Modifier
+                .width(14.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+        )
     }
 }
 

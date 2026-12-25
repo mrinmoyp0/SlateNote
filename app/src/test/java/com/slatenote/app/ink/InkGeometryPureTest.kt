@@ -66,4 +66,18 @@ class InkGeometryPureTest {
         )
         assertThat(completelyOutside).isEmpty()
     }
+
+    @Test
+    fun normalizeMotionOrientationAndTilt_alwaysStayInValidJetpackInkBounds() {
+        val twoPi = (2.0 * Math.PI).toFloat()
+        for (raw in listOf(-Math.PI.toFloat(), -1.5f, -0.01f, -0.0f, 0f, 1.2f, Math.PI.toFloat(), 5.9f)) {
+            val norm = InkGeometryUtils.normalizeMotionOrientation(raw)
+            assertThat(norm).isAtLeast(0f)
+            assertThat(norm).isLessThan(twoPi)
+        }
+        assertThat(InkGeometryUtils.normalizeMotionOrientation(Float.NaN)).isEqualTo(-1f)
+        assertThat(InkGeometryUtils.normalizeMotionTilt(-0.5f)).isEqualTo(-1f)
+        assertThat(InkGeometryUtils.normalizeMotionTilt(0.4f)).isWithin(0.001f).of(0.4f)
+        assertThat(InkGeometryUtils.normalizeMotionTilt(3.0f)).isAtMost((Math.PI * 0.5).toFloat())
+    }
 }

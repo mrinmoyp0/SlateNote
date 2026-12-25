@@ -225,6 +225,7 @@ class NoteCanvasView(
     private var activeInProgressStrokeId: InProgressStrokeId? = null
     private var activeInkStyle: PenStyle = PenStyle.PRESSURE_PEN
     private var activeInkColorArgb: Long = 0xFF0F172A
+    private var activeInkToolType: InputToolType = InputToolType.STYLUS
     private var activeInkStartTimeMs: Long = 0L
     private var lastInkElapsedTimeMs: Long = 0L
     private var activeInkUnitCm: Float = 0.01f
@@ -333,7 +334,7 @@ class NoteCanvasView(
             }
             if (stylusHoldOverrideTool != null && gestureMode == GestureMode.INK) {
                 // Upgrade accidental starting stroke cleanly if user holds button right at touchdown
-                activeInProgressStrokeId?.let { inProgressStrokesView.cancelStroke(it, null) }
+                activeInProgressStrokeId?.let { runCatching { inProgressStrokesView.cancelStroke(it) } }
                 activeInProgressStrokeId = null
                 gestureMode = GestureMode.NONE
             }
@@ -373,7 +374,7 @@ class NoteCanvasView(
     )
 
     init {
-        setBackgroundColor(0xFFE9EEF5.toInt())
+        setBackgroundColor(0xFFE4E8F1.toInt())
         isFocusable = true
         isFocusableInTouchMode = true
         isContextClickable = true
@@ -1442,7 +1443,7 @@ class NoteCanvasView(
         }
 
         if (actionMasked == MotionEvent.ACTION_CANCEL || (ev.flags and MotionEvent.FLAG_CANCELED) != 0) {
-            cancelActiveInteractions(ev)
+            cancelActiveInteractions()
             return true
         }
 
@@ -1461,7 +1462,7 @@ class NoteCanvasView(
                 }
             }
             if (ev.pointerCount >= 2 && (gestureMode == GestureMode.NONE || gestureMode == GestureMode.PAN_ZOOM)) {
-                cancelActiveInteractions(ev)
+                cancelActiveInteractions()
                 panGestureStartTimeMs = SystemClock.uptimeMillis()
                 panStartFocusX = averageX(ev)
                 panStartFocusY = averageY(ev)
@@ -1789,12 +1790,24 @@ class NoteCanvasView(
                 updateMatrices()
                 updateLiveInkMaskPath(restrictToSlot = slot)
 
+                if (!ev.x.isFinite() || !ev.y.isFinite()) return
+                activeInProgressStrokeId?.let { staleId ->
+                    runCatching { inProgressStrokesView.cancelStroke(staleId) }
+                    inProgressStrokeSlots.remove(staleId)
+                    activeInProgressStrokeId = null
+                }
+
                 val pointerId = ev.getPointerId(0)
                 activeInkPointerId = pointerId
+                activeInkToolType = when (ev.getToolType(0)) {
+                    MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER -> InputToolType.STYLUS
+                    MotionEvent.TOOL_TYPE_MOUSE -> InputToolType.MOUSE
+                    else -> InputToolType.TOUCH
+                }
                 activeInkStartTimeMs = ev.eventTime
                 lastInkElapsedTimeMs = 0L
                 val dpi = resources.displayMetrics.xdpi.takeIf { it.isFinite() && it >= 72f } ?: 260f
-                activeInkUnitCm = (2.54f / (dpi * zoom)).coerceIn(0.0005f, 0.2f)
+                activeInkUnitCm = (2.54f / (dpi * zoom.coerceAtLeast(0.2f))).coerceIn(0.0005f, 0.2f)
 
                 val downInput = buildStrokeInputFromMotionSample(
                     slot = slot,
@@ -1804,15 +1817,20 @@ class NoteCanvasView(
                     rawPressure = ev.pressure,
                     rawTilt = ev.getAxisValue(MotionEvent.AXIS_TILT, 0),
                     rawOrientation = ev.orientation,
-                    androidToolType = ev.getToolType(0),
                     forceMonotonicIncrement = false
                 )
                 val strokeToView = Matrix(worldToViewMatrix).apply { preTranslate(slot.offsetX, slot.topY) }
-                val strokeId = inProgressStrokesView.startStroke(
-                    input = downInput,
-                    brush = brush,
-                    strokeToViewTransform = strokeToView
-                )
+                val strokeId = runCatching {
+                    inProgressStrokesView.startStroke(
+                        input = downInput,
+                        brush = brush,
+                        strokeToViewTransform = strokeToView
+                    )
+                }.getOrElse {
+                    activeInkPointerId = MotionEvent.INVALID_POINTER_ID
+                    gestureMode = GestureMode.NONE
+                    return
+                }
                 activeInProgressStrokeId = strokeId
                 inProgressStrokeSlots[strokeId] = slot
 
@@ -1841,31 +1859,36 @@ class NoteCanvasView(
 
                 val realBatch = MutableStrokeInputBatch()
                 for (h in 0 until ev.historySize) {
+                    val hx = ev.getHistoricalX(idx, h)
+                    val hy = ev.getHistoricalY(idx, h)
+                    if (!hx.isFinite() || !hy.isFinite()) continue
                     val hInput = buildStrokeInputFromMotionSample(
                         slot = slot,
-                        vx = ev.getHistoricalX(idx, h),
-                        vy = ev.getHistoricalY(idx, h),
+                        vx = hx,
+                        vy = hy,
                         eventTimeMs = ev.getHistoricalEventTime(h),
                         rawPressure = ev.getHistoricalPressure(idx, h),
                         rawTilt = ev.getHistoricalAxisValue(MotionEvent.AXIS_TILT, idx, h),
                         rawOrientation = ev.getHistoricalOrientation(idx, h),
-                        androidToolType = ev.getToolType(idx),
                         forceMonotonicIncrement = true
                     )
-                    realBatch.add(hInput)
+                    runCatching { realBatch.add(hInput) }
                 }
-                val curInput = buildStrokeInputFromMotionSample(
-                    slot = slot,
-                    vx = ev.getX(idx),
-                    vy = ev.getY(idx),
-                    eventTimeMs = ev.eventTime,
-                    rawPressure = ev.getPressure(idx),
-                    rawTilt = ev.getAxisValue(MotionEvent.AXIS_TILT, idx),
-                    rawOrientation = ev.getOrientation(idx),
-                    androidToolType = ev.getToolType(idx),
-                    forceMonotonicIncrement = true
-                )
-                realBatch.add(curInput)
+                val cx = ev.getX(idx)
+                val cy = ev.getY(idx)
+                if (cx.isFinite() && cy.isFinite()) {
+                    val curInput = buildStrokeInputFromMotionSample(
+                        slot = slot,
+                        vx = cx,
+                        vy = cy,
+                        eventTimeMs = ev.eventTime,
+                        rawPressure = ev.getPressure(idx),
+                        rawTilt = ev.getAxisValue(MotionEvent.AXIS_TILT, idx),
+                        rawOrientation = ev.getOrientation(idx),
+                        forceMonotonicIncrement = true
+                    )
+                    runCatching { realBatch.add(curInput) }
+                }
 
                 motionEventPredictor.record(ev)
                 val predicted = motionEventPredictor.predict()
@@ -1876,39 +1899,63 @@ class NoteCanvasView(
                         if (pIdx >= 0) {
                             var predElapsed = lastInkElapsedTimeMs
                             for (h in 0 until predicted.historySize) {
+                                val px = predicted.getHistoricalX(pIdx, h)
+                                val py = predicted.getHistoricalY(pIdx, h)
+                                if (!px.isFinite() || !py.isFinite()) continue
                                 predElapsed = max(predElapsed + 1L, (predicted.getHistoricalEventTime(h) - activeInkStartTimeMs).coerceAtLeast(predElapsed + 1L))
-                                predBatch.add(
-                                    buildStrokeInputAtElapsed(
-                                        slot = slot,
-                                        vx = predicted.getHistoricalX(pIdx, h),
-                                        vy = predicted.getHistoricalY(pIdx, h),
-                                        elapsedMs = predElapsed,
-                                        rawPressure = predicted.getHistoricalPressure(pIdx, h),
-                                        rawTilt = predicted.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pIdx, h),
-                                        rawOrientation = predicted.getHistoricalOrientation(pIdx, h),
-                                        androidToolType = predicted.getToolType(pIdx)
-                                    )
-                                )
-                            }
-                            predElapsed = max(predElapsed + 1L, (predicted.eventTime - activeInkStartTimeMs).coerceAtLeast(predElapsed + 1L))
-                            predBatch.add(
-                                buildStrokeInputAtElapsed(
+                                val ptInput = buildStrokeInputAtElapsed(
                                     slot = slot,
-                                    vx = predicted.getX(pIdx),
-                                    vy = predicted.getY(pIdx),
+                                    vx = px,
+                                    vy = py,
+                                    elapsedMs = predElapsed,
+                                    rawPressure = predicted.getHistoricalPressure(pIdx, h),
+                                    rawTilt = predicted.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pIdx, h),
+                                    rawOrientation = predicted.getHistoricalOrientation(pIdx, h)
+                                )
+                                runCatching { predBatch.add(ptInput) }
+                            }
+                            val px = predicted.getX(pIdx)
+                            val py = predicted.getY(pIdx)
+                            if (px.isFinite() && py.isFinite()) {
+                                predElapsed = max(predElapsed + 1L, (predicted.eventTime - activeInkStartTimeMs).coerceAtLeast(predElapsed + 1L))
+                                val ptInput = buildStrokeInputAtElapsed(
+                                    slot = slot,
+                                    vx = px,
+                                    vy = py,
                                     elapsedMs = predElapsed,
                                     rawPressure = predicted.getPressure(pIdx),
                                     rawTilt = predicted.getAxisValue(MotionEvent.AXIS_TILT, pIdx),
-                                    rawOrientation = predicted.getOrientation(pIdx),
-                                    androidToolType = predicted.getToolType(pIdx)
+                                    rawOrientation = predicted.getOrientation(pIdx)
                                 )
-                            )
+                                runCatching { predBatch.add(ptInput) }
+                            }
                         }
                     } finally {
                         predicted.recycle()
                     }
                 }
-                inProgressStrokesView.addToStroke(realBatch, strokeId, predBatch)
+                if (!realBatch.isEmpty()) {
+                    val sent = runCatching {
+                        if (!predBatch.isEmpty()) {
+                            inProgressStrokesView.addToStroke(realBatch, strokeId, predBatch)
+                        } else {
+                            inProgressStrokesView.addToStroke(realBatch, strokeId)
+                        }
+                    }.isSuccess
+                    if (!sent) {
+                        val recovered = runCatching {
+                            inProgressStrokesView.addToStroke(realBatch, strokeId)
+                        }.isSuccess
+                        if (!recovered) {
+                            runCatching { inProgressStrokesView.cancelStroke(strokeId) }
+                            inProgressStrokeSlots.remove(strokeId)
+                            activeInProgressStrokeId = null
+                            activeInkPointerId = MotionEvent.INVALID_POINTER_ID
+                            gestureMode = GestureMode.NONE
+                            return
+                        }
+                    }
+                }
             }
 
             MotionEvent.ACTION_UP,
@@ -1923,7 +1970,7 @@ class NoteCanvasView(
                         workspaceConfig.scribbleToErase &&
                         ShapeAndGestureRecognizer.isScribbleEraseGesture(activeInkPointsPage)
                     ) {
-                        inProgressStrokesView.cancelStroke(strokeId, ev)
+                        inProgressStrokesView.cancelStroke(strokeId)
                         inProgressStrokeSlots.remove(strokeId)
                         eraseStrokesUnderScribble(slot, activeInkPointsPage)
                     } else if (strokeId != null && slot != null) {
@@ -1936,10 +1983,10 @@ class NoteCanvasView(
                             rawPressure = ev.getPressure(upIdx),
                             rawTilt = ev.getAxisValue(MotionEvent.AXIS_TILT, upIdx),
                             rawOrientation = ev.getOrientation(upIdx),
-                            androidToolType = ev.getToolType(upIdx),
                             forceMonotonicIncrement = true
                         )
-                        inProgressStrokesView.finishStroke(upInput, strokeId)
+                        runCatching { inProgressStrokesView.finishStroke(upInput, strokeId) }
+                            .onFailure { inProgressStrokesView.cancelStroke(strokeId) }
                     }
                     activeInkPointerId = MotionEvent.INVALID_POINTER_ID
                     activeInProgressStrokeId = null
@@ -1959,7 +2006,6 @@ class NoteCanvasView(
         rawPressure: Float,
         rawTilt: Float,
         rawOrientation: Float,
-        androidToolType: Int,
         forceMonotonicIncrement: Boolean
     ): StrokeInput {
         val rawElapsed = (eventTimeMs - activeInkStartTimeMs).coerceAtLeast(0L)
@@ -1969,7 +2015,7 @@ class NoteCanvasView(
             rawElapsed
         }
         lastInkElapsedTimeMs = elapsed
-        return buildStrokeInputAtElapsed(slot, vx, vy, elapsed, rawPressure, rawTilt, rawOrientation, androidToolType)
+        return buildStrokeInputAtElapsed(slot, vx, vy, elapsed, rawPressure, rawTilt, rawOrientation)
     }
 
     private fun buildStrokeInputAtElapsed(
@@ -1979,27 +2025,21 @@ class NoteCanvasView(
         elapsedMs: Long,
         rawPressure: Float,
         rawTilt: Float,
-        rawOrientation: Float,
-        androidToolType: Int
+        rawOrientation: Float
     ): StrokeInput {
         val pagePt = slot.toPageLocal(viewToWorld(vx, vy))
-        val inkTool = when (androidToolType) {
-            MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER -> InputToolType.STYLUS
-            MotionEvent.TOOL_TYPE_MOUSE -> InputToolType.MOUSE
-            else -> InputToolType.TOUCH
-        }
-        val mappedPressure = if (inkTool == InputToolType.STYLUS && activeInkStyle == PenStyle.PRESSURE_PEN) {
+        val mappedPressure = if (activeInkToolType == InputToolType.STYLUS && activeInkStyle == PenStyle.PRESSURE_PEN) {
             BrushFactory.mapStylusPressure(rawPressure, workspaceConfig.pressureSensitivity)
         } else {
             StrokeInput.NO_PRESSURE
         }
-        val safeTilt = if (inkTool == InputToolType.STYLUS && rawTilt.isFinite() && rawTilt >= 0f) {
-            rawTilt.coerceIn(0f, (Math.PI / 2.0).toFloat())
+        val safeTilt = if (activeInkToolType == InputToolType.STYLUS) {
+            InkGeometryUtils.normalizeMotionTilt(rawTilt)
         } else {
             StrokeInput.NO_TILT
         }
-        val safeOrient = if (inkTool == InputToolType.STYLUS && rawOrientation.isFinite()) {
-            rawOrientation
+        val safeOrient = if (activeInkToolType == InputToolType.STYLUS) {
+            InkGeometryUtils.normalizeMotionOrientation(rawOrientation)
         } else {
             StrokeInput.NO_ORIENTATION
         }
@@ -2007,7 +2047,7 @@ class NoteCanvasView(
             x = pagePt.x,
             y = pagePt.y,
             elapsedTimeMillis = elapsedMs,
-            toolType = inkTool,
+            toolType = activeInkToolType,
             strokeUnitLengthCm = activeInkUnitCm,
             pressure = mappedPressure,
             tiltRadians = safeTilt,
@@ -2028,7 +2068,7 @@ class NoteCanvasView(
         val slot = interactionSlot ?: return
 
         if (workspaceConfig.scribbleToErase && ShapeAndGestureRecognizer.isScribbleEraseGesture(activeInkPointsPage)) {
-            inProgressStrokesView.cancelStroke(strokeId, null)
+            runCatching { inProgressStrokesView.cancelStroke(strokeId) }
             inProgressStrokeSlots.remove(strokeId)
             eraseStrokesUnderScribble(slot, activeInkPointsPage)
             activeInkPointerId = MotionEvent.INVALID_POINTER_ID
@@ -2047,7 +2087,7 @@ class NoteCanvasView(
                     InkGeometryUtils.isPointInPolygon(it.x + it.width * 0.5f, it.y + 24f, activeInkPointsPage)
             }
             if (hitAny) {
-                inProgressStrokesView.cancelStroke(strokeId, null)
+                runCatching { inProgressStrokesView.cancelStroke(strokeId) }
                 inProgressStrokeSlots.remove(strokeId)
                 selectLassoFromPolygon(slot, activeInkPointsPage)
                 activeInkPointerId = MotionEvent.INVALID_POINTER_ID
@@ -2062,7 +2102,7 @@ class NoteCanvasView(
         if (workspaceConfig.drawAndHoldShapes) {
             val recognized = ShapeAndGestureRecognizer.recognizeDrawAndHoldShape(activeInkPointsPage)
             if (recognized != null) {
-                inProgressStrokesView.cancelStroke(strokeId, null)
+                runCatching { inProgressStrokesView.cancelStroke(strokeId) }
                 inProgressStrokeSlots.remove(strokeId)
                 activeInProgressStrokeId = null
                 snappedHoldShape = clampRecognizedShapeToSlot(recognized, slot)
@@ -3093,10 +3133,10 @@ class NoteCanvasView(
         return Pair(snapDx, snapDy)
     }
 
-    private fun cancelActiveInteractions(ev: MotionEvent) {
+    private fun cancelActiveInteractions() {
         uiHandler.removeCallbacks(holdToSnapRunnable)
         activeInProgressStrokeId?.let { id ->
-            inProgressStrokesView.cancelStroke(id, ev)
+            runCatching { inProgressStrokesView.cancelStroke(id) }
             inProgressStrokeSlots.remove(id)
         }
         activeInkPointerId = MotionEvent.INVALID_POINTER_ID

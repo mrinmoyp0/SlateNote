@@ -1,12 +1,18 @@
 package com.slatenote.app.ink
 
 import android.graphics.PointF
+import androidx.ink.brush.InputToolType
+import androidx.ink.strokes.MutableStrokeInputBatch
+import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.ShapeKind
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.PI
 
 /**
  * Instrumented test exercising Jetpack Ink's native JNI library (`androidx.ink`) on an Android
@@ -14,6 +20,41 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class InkAndStrokeInstrumentedTest {
+
+    @Test
+    fun stylusStrokeInput_withNegativeMotionEventOrientation_succeedsNatively() {
+        val brush = BrushFactory.createBrush(PenStyle.PRESSURE_PEN, 0xFF1D4ED8, 6f)
+        val batch = MutableStrokeInputBatch()
+        val rawOrientations = floatArrayOf(
+            -PI.toFloat(),
+            -2.4f,
+            -1.4f,
+            -0.01f,
+            0f,
+            1.2f,
+            PI.toFloat(),
+            Float.NaN
+        )
+        val rawTilts = floatArrayOf(-0.5f, -0.0f, 0.25f, 0.8f, 1.9f, Float.NaN)
+        rawOrientations.forEachIndexed { i, rawOrient ->
+            val rawTilt = rawTilts[i % rawTilts.size]
+            val input = StrokeInput.create(
+                x = 24f + i * 16f,
+                y = 48f + i * 8f,
+                elapsedTimeMillis = i * 8L,
+                toolType = InputToolType.STYLUS,
+                strokeUnitLengthCm = 0.01f,
+                pressure = BrushFactory.mapStylusPressure(0.15f + i * 0.1f, PressureSensitivity.NATURAL),
+                tiltRadians = InkGeometryUtils.normalizeMotionTilt(rawTilt),
+                orientationRadians = InkGeometryUtils.normalizeMotionOrientation(rawOrient)
+            )
+            batch.add(input)
+        }
+        val stroke = Stroke(brush, batch)
+        assertThat(stroke.inputs.size).isEqualTo(rawOrientations.size)
+        val clipped = InkGeometryUtils.clipStrokeToPageBounds(stroke, 120f, 120f, inset = 2f)
+        assertThat(clipped).isNotEmpty()
+    }
 
     @Test
     fun brushFactory_createsShapeEncodeDecodeRoundTripAndIntersects() {
