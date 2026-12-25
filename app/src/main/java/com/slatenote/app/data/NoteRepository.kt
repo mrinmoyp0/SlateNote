@@ -15,6 +15,7 @@ import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenWorkspaceConfig
+import com.slatenote.app.model.RecentNotePreview
 import com.slatenote.app.model.TextBlockType
 import com.slatenote.app.model.TextDocBlock
 import com.slatenote.app.model.WHITEBOARD_CANVAS_SIZE
@@ -466,6 +467,74 @@ class NoteRepository(
             }
             matches
         }
+    }
+
+    /**
+     * Loads lightweight snippet & stroke/sticker counts for the top recently modified
+     * notebooks plus total offline repository disk footprint.
+     */
+    suspend fun loadRecentNotePreviews(limit: Int = 8): Map<String, RecentNotePreview> = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val current = loadLibraryLocked()
+            val recent = current.notebooks
+                .filter { !it.trashed }
+                .sortedByDescending { it.updatedAt }
+                .take(limit)
+
+            val result = mutableMapOf<String, RecentNotePreview>()
+            for (nb in recent) {
+                val firstPid = nb.pageIds.firstOrNull()
+                val page = if (firstPid != null) loadPageLocked(nb.id, firstPid) else null
+                val lines = mutableListOf<String>()
+
+                nb.outlines.take(2).forEach { outline ->
+                    val clean = outline.title.trim()
+                    if (clean.isNotEmpty() && lines.size < 3) lines.add(clean)
+                }
+                page?.textBlocks?.forEach { block ->
+                    if (lines.size < 3) {
+                        block.text.lines().map { it.trim().removePrefix("•").trim() }
+                            .filter { it.isNotEmpty() }
+                            .forEach { ln -> if (lines.size < 3 && ln !in lines) lines.add(ln) }
+                    }
+                }
+                page?.textBoxes?.forEach { tb ->
+                    if (lines.size < 3) {
+                        tb.text.lines().map { it.trim().removePrefix("•").trim() }
+                            .filter { it.isNotEmpty() }
+                            .forEach { ln -> if (lines.size < 3 && ln !in lines) lines.add(ln) }
+                    }
+                }
+                val sCount = page?.strokes?.size ?: 0
+                val tCount = (page?.textBoxes?.size ?: 0) + (page?.textBlocks?.size ?: 0)
+                val stCount = page?.stickers?.size ?: 0
+                val imgCount = page?.images?.size ?: 0
+
+                if (lines.isEmpty()) {
+                    if (sCount > 0) lines.add("$sCount handwritten ink stroke${if (sCount == 1) "" else "s"}")
+                    if (stCount > 0) lines.add("$stCount subject diagram sticker${if (stCount == 1) "" else "s"}")
+                    if (nb.isPdfBacked) lines.add("${nb.pageIds.size} PDF page${if (nb.pageIds.size == 1) "" else "s"}")
+                    if (lines.isEmpty()) lines.add("${nb.defaultTemplate.label} · ${nb.pageSize.label}")
+                }
+
+                result[nb.id] = RecentNotePreview(
+                    notebookId = nb.id,
+                    snippetLines = lines.take(3),
+                    strokeCount = sCount,
+                    textBoxCount = tCount,
+                    stickerCount = stCount,
+                    imageCount = imgCount,
+                    template = page?.template ?: nb.defaultTemplate,
+                    isDarkPaper = page?.paperColor?.isDark ?: nb.defaultPaperColor.isDark
+                )
+            }
+            result
+        }
+    }
+
+    suspend fun computeStorageUsedBytes(): Long = withContext(Dispatchers.IO) {
+        if (!rootDir.exists()) return@withContext 0L
+        rootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     fun assetFile(notebookId: String, fileName: String): File {

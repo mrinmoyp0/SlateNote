@@ -471,6 +471,25 @@ enum class LibraryDestination {
     TRASH
 }
 
+enum class LibraryFilterTab(val label: String) {
+    ALL("All"),
+    RECENT("Recent"),
+    FAVORITES("Favorites"),
+    BOARDS("Boards"),
+    DOCS("Docs")
+}
+
+data class RecentNotePreview(
+    val notebookId: String,
+    val snippetLines: List<String> = emptyList(),
+    val strokeCount: Int = 0,
+    val textBoxCount: Int = 0,
+    val stickerCount: Int = 0,
+    val imageCount: Int = 0,
+    val template: PaperTemplate = PaperTemplate.RULED,
+    val isDarkPaper: Boolean = false
+)
+
 enum class LibrarySortOrder(val label: String) {
     RECENT("Last Modified"),
     TITLE("Name A–Z"),

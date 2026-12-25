@@ -374,7 +374,7 @@ class NoteCanvasView(
     )
 
     init {
-        setBackgroundColor(0xFFE4E8F1.toInt())
+        setBackgroundColor(0xFF0B152A.toInt())
         isFocusable = true
         isFocusableInTouchMode = true
         isContextClickable = true
@@ -3508,9 +3508,9 @@ class NoteCanvasView(
 
     private inner class DryPageView(context: Context) : View(context) {
         private val viewStrokeRenderer = ViewStrokeRenderer(canvasStrokeRenderer, this)
-        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0x1D0F172A }
-        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x330F172A; strokeWidth = 1.5f }
-        private val pageBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF64748B.toInt(); textSize = 22f }
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0x55030712 }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x557DD3FC; strokeWidth = 1.5f }
+        private val pageBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF93C5FD.toInt(); textSize = 22f }
         private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val lassoStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; color = 0xFF0284C7.toInt(); strokeWidth = 3f

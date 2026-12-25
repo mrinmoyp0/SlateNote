@@ -20,6 +20,7 @@ import com.slatenote.app.model.EditorTool
 import com.slatenote.app.model.EraserMode
 import com.slatenote.app.model.FolderItem
 import com.slatenote.app.model.LibraryDestination
+import com.slatenote.app.model.LibraryFilterTab
 import com.slatenote.app.model.LibrarySnapshot
 import com.slatenote.app.model.LibrarySortOrder
 import com.slatenote.app.model.NoteImageItem
@@ -37,6 +38,7 @@ import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenStyle
 import com.slatenote.app.model.PenWorkspaceConfig
 import com.slatenote.app.model.PressureSensitivity
+import com.slatenote.app.model.RecentNotePreview
 import com.slatenote.app.model.ShapeKind
 import com.slatenote.app.model.StylusButtonAction
 import com.slatenote.app.model.TextDocBlock
@@ -66,12 +68,15 @@ data class SlateNoteUiState(
     val library: LibrarySnapshot = LibrarySnapshot(),
     val config: PenWorkspaceConfig = PenWorkspaceConfig(),
     val destination: LibraryDestination = LibraryDestination.ALL_DOCUMENTS,
+    val filterTab: LibraryFilterTab = LibraryFilterTab.ALL,
     val currentFolderId: String? = null,
     val sortOrder: LibrarySortOrder = LibrarySortOrder.RECENT,
     val isGridView: Boolean = true,
     val searchQuery: String = "",
     val searchMatchedNotebookIds: Set<String> = emptySet(),
     val selectedLibraryNotebookIds: Set<String> = emptySet(),
+    val recentPreviews: Map<String, RecentNotePreview> = emptyMap(),
+    val storageUsedBytes: Long = 0L,
 
     // Editor state
     val openNotebook: NotebookSummary? = null,
@@ -115,11 +120,18 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             repository.libraryFlow.collect { lib ->
+                val previews = repository.loadRecentNotePreviews(limit = 8)
+                val usedBytes = repository.computeStorageUsedBytes()
                 _uiState.update { state ->
                     val updatedOpen = state.openNotebook?.let { cur ->
                         lib.notebooks.find { it.id == cur.id } ?: cur
                     }
-                    state.copy(library = lib, openNotebook = updatedOpen)
+                    state.copy(
+                        library = lib,
+                        openNotebook = updatedOpen,
+                        recentPreviews = previews,
+                        storageUsedBytes = usedBytes
+                    )
                 }
             }
         }
@@ -142,7 +154,22 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 destination = dest,
+                filterTab = when (dest) {
+                    LibraryDestination.FAVORITES -> LibraryFilterTab.FAVORITES
+                    else -> if (it.filterTab == LibraryFilterTab.FAVORITES) LibraryFilterTab.ALL else it.filterTab
+                },
                 currentFolderId = if (dest == LibraryDestination.ALL_DOCUMENTS) it.currentFolderId else null,
+                selectedLibraryNotebookIds = emptySet()
+            )
+        }
+    }
+
+    fun setFilterTab(tab: LibraryFilterTab) {
+        _uiState.update {
+            val dest = if (tab == LibraryFilterTab.FAVORITES) LibraryDestination.FAVORITES else LibraryDestination.ALL_DOCUMENTS
+            it.copy(
+                filterTab = tab,
+                destination = dest,
                 selectedLibraryNotebookIds = emptySet()
             )
         }

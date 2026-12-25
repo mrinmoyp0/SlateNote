@@ -145,6 +145,8 @@ import com.slatenote.app.ui.SlateNoteUiState
 import com.slatenote.app.ui.SlateNoteViewModel
 import com.slatenote.app.ui.canvas.NoteCanvasView
 import com.slatenote.app.ui.canvas.WhiteboardMinimapState
+import com.slatenote.app.ui.theme.AuroraPalette
+import com.slatenote.app.ui.theme.auroraGlassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -542,18 +544,15 @@ fun EditorScreen(
 
         // Detached Floating Top HUD (hidden in Focus Mode)
         if (!isFocusMode) {
-            val glassColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-            val glassBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
-
             // 1. Top-Left Floating Document & Flow Capsule
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                shadowElevation = 6.dp,
-                color = glassColor,
+                shadowElevation = 10.dp,
+                color = Color.Transparent,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 14.dp, top = 12.dp)
-                    .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
+                    .auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInWindow()
                         topLeftPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -629,12 +628,12 @@ fun EditorScreen(
             if (isWideEditorLayout) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 6.dp,
-                    color = glassColor,
+                    shadowElevation = 10.dp,
+                    color = Color.Transparent,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 12.dp)
-                        .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
+                        .auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInWindow()
                             topCenterPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -708,12 +707,12 @@ fun EditorScreen(
             // 3. Top-Right Floating Zoom Lock, Pen Studio & Overflow Capsule
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                shadowElevation = 6.dp,
-                color = glassColor,
+                shadowElevation = 10.dp,
+                color = Color.Transparent,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 14.dp, top = 12.dp)
-                    .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
+                    .auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInWindow()
                         topRightPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -911,12 +910,12 @@ fun EditorScreen(
         if (isFocusMode) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                shadowElevation = 6.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                shadowElevation = 10.dp,
+                color = Color.Transparent,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(14.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                    .auroraGlassSurface(RoundedCornerShape(22.dp), darkGlass = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInWindow()
                         topRightPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -968,9 +967,9 @@ fun EditorScreen(
                 if (!uiState.lassoSelection.isEmpty) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        shadowElevation = 6.dp,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                        modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                        shadowElevation = 10.dp,
+                        color = Color.Transparent,
+                        modifier = Modifier.auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -1094,13 +1093,13 @@ fun EditorScreen(
             val isHl = uiState.activeTool == EditorTool.HIGHLIGHTER
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                shadowElevation = 12.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                shadowElevation = 14.dp,
+                color = Color.Transparent,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
                     .widthIn(max = 470.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                    .auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInWindow()
                         brushPopoverMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -1228,12 +1227,12 @@ fun EditorScreen(
         if (!isFocusMode) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                shadowElevation = 10.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                shadowElevation = 12.dp,
+                color = Color.Transparent,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(28.dp))
+                    .auroraGlassSurface(RoundedCornerShape(28.dp), darkGlass = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInWindow()
                         toolDockMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -1559,14 +1558,14 @@ fun EditorScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 86.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                    .auroraGlassSurface(RoundedCornerShape(22.dp), darkGlass = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInWindow()
                         pageNavMaskRect = RectF(b.left, b.top, b.right, b.bottom)
                     },
                 shape = RoundedCornerShape(22.dp),
-                shadowElevation = 6.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                shadowElevation = 10.dp,
+                color = Color.Transparent
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -1787,28 +1786,30 @@ private fun WhiteboardMinimapCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.size(width = 148.dp, height = 112.dp).clickable(onClick = onJumpToContent),
-        shape = RoundedCornerShape(14.dp),
-        shadowElevation = 6.dp,
-        tonalElevation = 3.dp,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+        modifier = modifier
+            .size(width = 148.dp, height = 112.dp)
+            .auroraGlassSurface(RoundedCornerShape(16.dp), darkGlass = true)
+            .clickable(onClick = onJumpToContent),
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 10.dp,
+        color = Color.Transparent
     ) {
         Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             ComposeCanvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(color = Color(0xFFF1F5F9), size = size)
+                drawRect(color = AuroraPalette.DeepNightMid, size = size)
                 minimap.itemDotsNorm.forEach { pt ->
-                    drawCircle(color = Color(0xFF0F62FE), radius = 2.5f, center = Offset(pt.x * size.width, pt.y * size.height))
+                    drawCircle(color = Color(0xFF67E8F9), radius = 2.5f, center = Offset(pt.x * size.width, pt.y * size.height))
                 }
                 val l = minimap.viewportNorm.left * size.width
                 val t = minimap.viewportNorm.top * size.height
                 val w = (minimap.viewportNorm.width() * size.width).coerceAtLeast(10f)
                 val h = (minimap.viewportNorm.height() * size.height).coerceAtLeast(8f)
-                drawRect(color = Color(0xFF0F62FE), topLeft = Offset(l, t), size = Size(w, h), style = ComposeStroke(width = 2.5f))
+                drawRect(color = Color(0xFF67E8F9), topLeft = Offset(l, t), size = Size(w, h), style = ComposeStroke(width = 2.5f))
             }
             Icon(
                 imageVector = Icons.Default.MyLocation,
                 contentDescription = "Center Content",
-                tint = MaterialTheme.colorScheme.primary,
+                tint = Color(0xFF67E8F9),
                 modifier = Modifier.align(Alignment.BottomEnd).size(16.dp)
             )
         }

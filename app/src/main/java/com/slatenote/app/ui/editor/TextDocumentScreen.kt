@@ -79,6 +79,7 @@ import com.slatenote.app.model.TextBlockType
 import com.slatenote.app.model.TextDocBlock
 import com.slatenote.app.ui.SlateNoteUiState
 import com.slatenote.app.ui.SlateNoteViewModel
+import com.slatenote.app.ui.theme.auroraGlassSurface
 import kotlinx.coroutines.launch
 
 /**
@@ -143,9 +144,17 @@ fun TextDocumentScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.Transparent,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .auroraGlassSurface(RoundedCornerShape(22.dp), darkGlass = true)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -206,7 +215,14 @@ fun TextDocumentScreen(
         }
 
         // Block Type Formatting Bar
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Transparent,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .auroraGlassSurface(RoundedCornerShape(20.dp), darkGlass = false)
+        ) {
             val focusedIdx = blocks.indexOfFirst { it.id == focusedBlockId }.coerceAtLeast(0)
             val focusedBlock = blocks.getOrNull(focusedIdx)
             Row(
@@ -275,9 +291,7 @@ fun TextDocumentScreen(
             }
         }
 
-        HorizontalDivider()
-
-        // Centered Paper Sheet for Structured Writing
+        // Centered Glass/Slate Paper Sheet for Structured Writing
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -288,10 +302,11 @@ fun TextDocumentScreen(
                 modifier = Modifier
                     .widthIn(max = 880.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 3.dp,
-                color = MaterialTheme.colorScheme.surface
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true),
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 10.dp,
+                color = Color.Transparent
             ) {
                 var numCounter = 1
                 LazyColumn(

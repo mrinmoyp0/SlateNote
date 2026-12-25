@@ -1,61 +1,44 @@
 package com.slatenote.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF2563EB),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = Color(0xFF4F46E5),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0E7FF),
-    onSecondaryContainer = Color(0xFF312E81),
-    tertiary = Color(0xFF0D9488),
-    background = Color(0xFFF5F7FB),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFECEFF6),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFE2E8F0),
-    error = Color(0xFFDC2626)
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF60A5FA),
-    onPrimary = Color(0xFF082047),
-    primaryContainer = Color(0xFF1E3A8A),
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF818CF8),
-    onSecondary = Color(0xFF1E1B4B),
-    secondaryContainer = Color(0xFF312E81),
-    onSecondaryContainer = Color(0xFFE0E7FF),
+private val AuroraColors = darkColorScheme(
+    primary = Color(0xFF67E8F9),
+    onPrimary = Color(0xFF06253A),
+    primaryContainer = Color(0xFF1D4168),
+    onPrimaryContainer = Color(0xFFE0F7FA),
+    secondary = Color(0xFFA78BFA),
+    onSecondary = Color(0xFF1E1348),
+    secondaryContainer = Color(0xFF2D2559),
+    onSecondaryContainer = Color(0xFFEDE9FE),
     tertiary = Color(0xFF2DD4BF),
-    background = Color(0xFF0A0F1C),
+    background = Color(0xFF0A1429),
     onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF131B2E),
+    surface = Color(0xFF152544),
     onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF1E2942),
+    surfaceVariant = Color(0xFF1F3359),
     onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF2B3A57),
+    outline = Color(0xFF426291),
     error = Color(0xFFF87171)
 )
 
 private val SlateTypography = Typography(
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
+        fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.4).sp
+    ),
+    titleLarge = TextStyle(
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontSize = 15.sp,
@@ -80,11 +63,10 @@ private val SlateTypography = Typography(
 
 @Composable
 fun SlateNoteTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = AuroraColors,
         typography = SlateTypography,
         content = content
     )

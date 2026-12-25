@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -29,6 +30,7 @@ import com.slatenote.app.ui.SlateNoteViewModel
 import com.slatenote.app.ui.editor.EditorScreen
 import com.slatenote.app.ui.editor.TextDocumentScreen
 import com.slatenote.app.ui.library.LibraryScreen
+import com.slatenote.app.ui.theme.AuroraBackdropCanvas
 import com.slatenote.app.ui.theme.SlateNoteTheme
 
 class MainActivity : ComponentActivity() {
@@ -44,7 +46,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         installWindowStylusInterceptor()
         handleIncomingPdfIntent(intent)
 
@@ -61,29 +66,33 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .systemBarsPadding()
-                ) {
-                    if (!uiState.isInitialized) {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    } else if (uiState.openNotebook != null && uiState.currentPage != null) {
-                        if (uiState.openNotebook?.documentKind == DocumentKind.TEXT_DOCUMENT) {
-                            TextDocumentScreen(uiState = uiState, viewModel = viewModel)
-                        } else {
-                            EditorScreen(uiState = uiState, viewModel = viewModel)
-                        }
-                    } else {
-                        LibraryScreen(uiState = uiState, viewModel = viewModel)
-                    }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AuroraBackdropCanvas(modifier = Modifier.fillMaxSize())
 
-                    SnackbarHost(
-                        hostState = snackbarHostState,
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(16.dp)
-                    )
+                            .fillMaxSize()
+                            .systemBarsPadding()
+                    ) {
+                        if (!uiState.isInitialized) {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        } else if (uiState.openNotebook != null && uiState.currentPage != null) {
+                            if (uiState.openNotebook?.documentKind == DocumentKind.TEXT_DOCUMENT) {
+                                TextDocumentScreen(uiState = uiState, viewModel = viewModel)
+                            } else {
+                                EditorScreen(uiState = uiState, viewModel = viewModel)
+                            }
+                        } else {
+                            LibraryScreen(uiState = uiState, viewModel = viewModel)
+                        }
+
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(16.dp)
+                        )
+                    }
                 }
             }
         }

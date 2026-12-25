@@ -222,5 +222,18 @@ class NoteRepositoryTest {
         assertThat(cfg.pressureSensitivity).isEqualTo(PressureSensitivity.SOFT)
         assertThat(cfg.stylusButtonClickAction).isEqualTo(StylusButtonAction.CYCLE_THICKNESS)
         assertThat(cfg.stylusButtonDoubleClickAction).isEqualTo(StylusButtonAction.REDO)
+
+        val previews = repo.loadRecentNotePreviews(limit = 5)
+        assertThat(previews).containsKey(textDoc.id)
+        val docPreview = previews[textDoc.id]!!
+        assertThat(docPreview.snippetLines).contains("Sprint Review")
+        assertThat(docPreview.snippetLines).contains("Ship Moto Pen update")
+
+        val wbPreview = previews[wb.id]!!
+        assertThat(wbPreview.snippetLines).contains("Core Diagram")
+        assertThat(wbPreview.stickerCount).isEqualTo(1)
+
+        val bytesUsed = repo.computeStorageUsedBytes()
+        assertThat(bytesUsed).isGreaterThan(0L)
     }
 }
