@@ -14,6 +14,9 @@ class PageUndoManager<T>(
     val undoDepth: Int get() = undoStack.size
     val redoDepth: Int get() = redoStack.size
 
+    fun peekUndo(): T? = undoStack.lastOrNull()
+    fun peekRedo(): T? = redoStack.lastOrNull()
+
     fun recordBeforeMutation(snapshot: T) {
         undoStack.addLast(snapshot)
         while (undoStack.size > maxHistory) {

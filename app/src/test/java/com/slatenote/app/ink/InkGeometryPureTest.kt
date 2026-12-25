@@ -38,4 +38,32 @@ class InkGeometryPureTest {
         }
         bmp.recycle()
     }
+
+    @Test
+    fun clipSamplesToRect_clipsCrossingAndExcursionRunsStrictlyInsidePageBorders() {
+        val samples = listOf(
+            ClippedSample(50f, 50f, 0L, 0.4f, 0.1f, 0f),
+            ClippedSample(150f, 50f, 10L, 0.5f, 0.1f, 0f),
+            ClippedSample(150f, 80f, 20L, 0.6f, 0.1f, 0f),
+            ClippedSample(50f, 80f, 30L, 0.7f, 0.1f, 0f)
+        )
+        val clipped = InkGeometryUtils.clipSamplesToRect(samples, minX = 0f, minY = 0f, maxX = 100f, maxY = 100f)
+        assertThat(clipped).hasSize(2)
+        for (run in clipped) {
+            for (pt in run) {
+                assertThat(pt.x).isAtLeast(0f)
+                assertThat(pt.x).isAtMost(100f)
+                assertThat(pt.y).isAtLeast(0f)
+                assertThat(pt.y).isAtMost(100f)
+            }
+        }
+        assertThat(clipped[0].last().x).isWithin(0.01f).of(100f)
+        assertThat(clipped[1].first().x).isWithin(0.01f).of(100f)
+
+        val completelyOutside = InkGeometryUtils.clipSamplesToRect(
+            listOf(ClippedSample(-50f, 10f, 0L, 0.5f, 0f, 0f), ClippedSample(-10f, 40f, 10L, 0.5f, 0f, 0f)),
+            0f, 0f, 100f, 100f
+        )
+        assertThat(completelyOutside).isEmpty()
+    }
 }

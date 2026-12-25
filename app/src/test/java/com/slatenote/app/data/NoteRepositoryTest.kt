@@ -9,12 +9,15 @@ import com.slatenote.app.model.NoteStickerItem
 import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
 import com.slatenote.app.model.OutlineNode
+import com.slatenote.app.model.PageFlowMode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.SerializedStroke
 import com.slatenote.app.model.StickerKind
+import com.slatenote.app.model.StylusButtonAction
 import com.slatenote.app.model.TextBlockType
 import com.slatenote.app.model.TextDocBlock
 import com.slatenote.app.model.WHITEBOARD_CANVAS_SIZE
@@ -198,5 +201,26 @@ class NoteRepositoryTest {
             )
         )
         assertThat(repo.searchTextContent("Sprint Review")).contains(textDoc.id)
+
+        // Page flow mode & expanded 5-thickness / button / zoomLock config persistence
+        repo.updateNotebookSummary(wb.id) { it.copy(pageFlowMode = PageFlowMode.BOOK) }
+        assertThat(repo.loadNotebook(wb.id)!!.first.pageFlowMode).isEqualTo(PageFlowMode.BOOK)
+
+        repo.updateWorkspaceConfig { cfg ->
+            cfg.copy(
+                zoomLocked = true,
+                pressureSensitivity = PressureSensitivity.SOFT,
+                stylusButtonClickAction = StylusButtonAction.CYCLE_THICKNESS,
+                stylusButtonDoubleClickAction = StylusButtonAction.REDO
+            )
+        }
+        val reloadedRepo = NoteRepository(root)
+        reloadedRepo.initialize()
+        val cfg = reloadedRepo.configFlow.first()
+        assertThat(cfg.thicknessPresets).hasSize(5)
+        assertThat(cfg.zoomLocked).isTrue()
+        assertThat(cfg.pressureSensitivity).isEqualTo(PressureSensitivity.SOFT)
+        assertThat(cfg.stylusButtonClickAction).isEqualTo(StylusButtonAction.CYCLE_THICKNESS)
+        assertThat(cfg.stylusButtonDoubleClickAction).isEqualTo(StylusButtonAction.REDO)
     }
 }

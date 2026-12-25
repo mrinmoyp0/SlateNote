@@ -22,11 +22,192 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+data class ClippedSample(
+    val x: Float,
+    val y: Float,
+    val elapsedTimeMillis: Long,
+    val pressure: Float,
+    val tiltRadians: Float,
+    val orientationRadians: Float
+)
+
 /**
  * Pure geometric helpers built on top of `androidx.ink.geometry` for exact mesh erasing,
- * freeform lasso selection, stroke translation/scaling, and vector-backed shape generation.
+ * page-border Liang-Barsky stroke clipping, freeform lasso selection, translation/scaling,
+ * and vector-backed shape generation.
  */
 object InkGeometryUtils {
+
+    /**
+     * Clips a sequence of stroke samples against `[minX..maxX, minY..maxY]` using Liang-Barsky,
+     * splitting any excursion outside the page into contiguous interior segments so writing never
+     * extends past page borders.
+     */
+    fun clipSamplesToRect(
+        samples: List<ClippedSample>,
+        minX: Float,
+        minY: Float,
+        maxX: Float,
+        maxY: Float
+    ): List<List<ClippedSample>> {
+        if (samples.isEmpty()) return emptyList()
+        if (samples.size == 1) {
+            val s = samples[0]
+            return if (s.x in minX..maxX && s.y in minY..maxY) listOf(samples) else emptyList()
+        }
+
+        val runs = mutableListOf<MutableList<ClippedSample>>()
+        var currentRun: MutableList<ClippedSample>? = null
+
+        for (i in 0 until samples.lastIndex) {
+            val a = samples[i]
+            val b = samples[i + 1]
+            val seg = clipSegmentLiangBarsky(a, b, minX, minY, maxX, maxY)
+            if (seg == null) {
+                if (currentRun != null && currentRun.size >= 2) {
+                    runs.add(currentRun)
+                }
+                currentRun = null
+                continue
+            }
+            val (ca, cb) = seg
+            if (currentRun == null) {
+                currentRun = mutableListOf(ca, cb)
+            } else {
+                val last = currentRun.last()
+                if (hypot(ca.x - last.x, ca.y - last.y) > 0.5f) {
+                    if (currentRun.size >= 2) runs.add(currentRun)
+                    currentRun = mutableListOf(ca, cb)
+                } else {
+                    currentRun.add(cb)
+                }
+            }
+        }
+        if (currentRun != null && currentRun.size >= 2) {
+            runs.add(currentRun)
+        } else if (runs.isEmpty()) {
+            // Single-point tap inside page remains valid
+            val first = samples.firstOrNull { it.x in minX..maxX && it.y in minY..maxY }
+            if (first != null) {
+                runs.add(mutableListOf(first))
+            }
+        }
+        return runs
+    }
+
+    private fun clipSegmentLiangBarsky(
+        a: ClippedSample,
+        b: ClippedSample,
+        minX: Float,
+        minY: Float,
+        maxX: Float,
+        maxY: Float
+    ): Pair<ClippedSample, ClippedSample>? {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        var t0 = 0f
+        var t1 = 1f
+
+        val p = floatArrayOf(-dx, dx, -dy, dy)
+        val q = floatArrayOf(a.x - minX, maxX - a.x, a.y - minY, maxY - a.y)
+
+        for (k in 0 until 4) {
+            if (p[k] == 0f) {
+                if (q[k] < 0f) return null
+            } else {
+                val t = q[k] / p[k]
+                if (p[k] < 0f) {
+                    if (t > t1) return null
+                    if (t > t0) t0 = t
+                } else {
+                    if (t < t0) return null
+                    if (t < t1) t1 = t
+                }
+            }
+        }
+        return lerpSample(a, b, t0) to lerpSample(a, b, t1)
+    }
+
+    private fun lerpSample(a: ClippedSample, b: ClippedSample, t: Float): ClippedSample {
+        if (t <= 0f) return a
+        if (t >= 1f) return b
+        return ClippedSample(
+            x = a.x + (b.x - a.x) * t,
+            y = a.y + (b.y - a.y) * t,
+            elapsedTimeMillis = a.elapsedTimeMillis + ((b.elapsedTimeMillis - a.elapsedTimeMillis) * t).toLong(),
+            pressure = if (a.pressure >= 0f && b.pressure >= 0f) a.pressure + (b.pressure - a.pressure) * t else a.pressure,
+            tiltRadians = if (a.tiltRadians >= 0f && b.tiltRadians >= 0f) a.tiltRadians + (b.tiltRadians - a.tiltRadians) * t else a.tiltRadians,
+            orientationRadians = a.orientationRadians
+        )
+    }
+
+    /**
+     * Clips a native Jetpack Ink [Stroke] to `[inset..width - inset, inset..height - inset]`.
+     * Fast path returns `[stroke]` unchanged when its bounding box already sits completely inside.
+     */
+    fun clipStrokeToPageBounds(
+        stroke: Stroke,
+        pageWidth: Float,
+        pageHeight: Float,
+        inset: Float = 2f
+    ): List<Stroke> {
+        val box = stroke.shape.computeBoundingBox()
+        val minX = inset
+        val minY = inset
+        val maxX = (pageWidth - inset).coerceAtLeast(minX + 4f)
+        val maxY = (pageHeight - inset).coerceAtLeast(minY + 4f)
+
+        if (box != null && box.xMin >= minX && box.xMax <= maxX && box.yMin >= minY && box.yMax <= maxY) {
+            return listOf(stroke)
+        }
+
+        val count = stroke.inputs.size
+        if (count == 0) return emptyList()
+        val scratch = StrokeInput()
+        val hasPressure = stroke.inputs.hasPressure()
+        val hasTilt = stroke.inputs.hasTilt()
+        val hasOrientation = stroke.inputs.hasOrientation()
+        val toolType = stroke.inputs.getToolType()
+        val unitCm = stroke.inputs.getStrokeUnitLengthCm()
+
+        val rawSamples = ArrayList<ClippedSample>(count)
+        for (i in 0 until count) {
+            stroke.inputs.populate(i, scratch)
+            rawSamples.add(
+                ClippedSample(
+                    x = scratch.x,
+                    y = scratch.y,
+                    elapsedTimeMillis = scratch.elapsedTimeMillis,
+                    pressure = if (hasPressure) scratch.pressure else StrokeInput.NO_PRESSURE,
+                    tiltRadians = if (hasTilt) scratch.tiltRadians else StrokeInput.NO_TILT,
+                    orientationRadians = if (hasOrientation) scratch.orientationRadians else StrokeInput.NO_ORIENTATION
+                )
+            )
+        }
+
+        val clippedRuns = clipSamplesToRect(rawSamples, minX, minY, maxX, maxY)
+        if (clippedRuns.isEmpty()) return emptyList()
+
+        return clippedRuns.mapNotNull { run ->
+            val batch = MutableStrokeInputBatch()
+            var lastTime = -1L
+            for (pt in run) {
+                val t = if (pt.elapsedTimeMillis <= lastTime) lastTime + 1L else pt.elapsedTimeMillis
+                lastTime = t
+                batch.add(
+                    type = toolType,
+                    x = pt.x,
+                    y = pt.y,
+                    elapsedTimeMillis = t,
+                    strokeUnitLengthCm = unitCm,
+                    pressure = pt.pressure,
+                    tiltRadians = pt.tiltRadians,
+                    orientationRadians = pt.orientationRadians
+                )
+            }
+            if (batch.size >= 1) Stroke(stroke.brush, batch) else null
+        }
+    }
 
     fun strokeIntersectsEraser(
         stroke: Stroke,
@@ -202,7 +383,11 @@ object InkGeometryUtils {
         return Stroke(targetBrush, batch)
     }
 
-    fun recolorStroke(stroke: Stroke, penStyle: PenStyle, colorArgb: Long): Stroke {
+    fun recolorStroke(
+        stroke: Stroke,
+        penStyle: PenStyle,
+        colorArgb: Long
+    ): Stroke {
         val nextBrush = BrushFactory.createBrush(penStyle, colorArgb, stroke.brush.size)
         return stroke.copy(nextBrush)
     }
@@ -228,7 +413,7 @@ object InkGeometryUtils {
                 appendLinePoints(points, startX, startY, endX, endY, steps = max(8, (dist / 16f).toInt()))
                 val angle = atan2((endY - startY).toDouble(), (endX - startX).toDouble())
                 val headLen = (dist * 0.22f).coerceIn(18f, 44f)
-                val wingAngle = 0.52 // ~30 deg
+                val wingAngle = 0.52
                 val w1x = endX - (headLen * cos(angle - wingAngle)).toFloat()
                 val w1y = endY - (headLen * sin(angle - wingAngle)).toFloat()
                 val w2x = endX - (headLen * cos(angle + wingAngle)).toFloat()

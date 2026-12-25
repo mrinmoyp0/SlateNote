@@ -34,6 +34,7 @@ import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.TextBlockType
 import com.slatenote.app.ui.canvas.PaperTemplateRenderer
+import com.slatenote.app.ui.canvas.StickerRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -420,6 +421,14 @@ object PdfDocumentController {
             pdfPageBitmap = pdfBgBitmap
         )
 
+        val saveClipCount = if (page.width < 8000f) {
+            canvas.save().also {
+                canvas.clipRect(0f, 0f, page.width, page.height)
+            }
+        } else {
+            -1
+        }
+
         val visibleLayers = page.layers.filter { it.visible }.map { it.id }.toSet()
             .ifEmpty { setOf(DEFAULT_LAYER_ID) }
 
@@ -454,6 +463,10 @@ object PdfDocumentController {
             if (tape.layerId in visibleLayers || tape.layerId !in page.layers.map { it.id }) {
                 drawTape(canvas, tape, zoom = 1f)
             }
+        }
+
+        if (saveClipCount >= 0) {
+            canvas.restoreToCount(saveClipCount)
         }
     }
 
@@ -529,37 +542,6 @@ object PdfDocumentController {
     }
 
     fun drawSticker(canvas: Canvas, sticker: NoteStickerItem) {
-        val rect = RectF(sticker.x, sticker.y, sticker.x + sticker.width, sticker.y + sticker.height)
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0x1F0F172A
-        }
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = sticker.kind.fillArgb.toInt()
-        }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = sticker.kind.borderArgb.toInt()
-            strokeWidth = 3f
-        }
-        canvas.drawRoundRect(RectF(rect).apply { offset(4f, 6f) }, 16f, 16f, shadowPaint)
-        canvas.drawRoundRect(rect, 16f, 16f, fillPaint)
-        canvas.drawRoundRect(rect, 16f, 16f, borderPaint)
-
-        val displayText = sticker.label.ifBlank { sticker.kind.label }
-        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = sticker.kind.textArgb.toInt()
-            textSize = if (sticker.kind.name.startsWith("BADGE_")) 28f else 26f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val innerW = (sticker.width - 28f).roundToInt().coerceAtLeast(40)
-        val layout = StaticLayout.Builder.obtain(displayText, 0, displayText.length, textPaint, innerW)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .build()
-        canvas.save()
-        canvas.translate(sticker.x + 14f, sticker.y + max(12f, (sticker.height - layout.height) * 0.5f))
-        layout.draw(canvas)
-        canvas.restore()
+        StickerRenderer.drawSticker(canvas, sticker)
     }
 }

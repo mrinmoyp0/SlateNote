@@ -27,6 +27,11 @@ data class PageSnapshot(
     val stickers: List<NoteStickerItem>
 )
 
+data class TaggedPageSnapshot(
+    val pageId: String,
+    val snapshot: PageSnapshot
+)
+
 data class LassoSelectionState(
     val strokeIds: Set<String> = emptySet(),
     val textBoxIds: Set<String> = emptySet(),

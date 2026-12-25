@@ -11,18 +11,47 @@ import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInputBatch
 import com.slatenote.app.model.DEFAULT_LAYER_ID
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.SerializedStroke
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlin.math.pow
 
 /**
- * Maps SlateNote pen presets and colors onto Jetpack Ink's native [StockBrushes] and handles
- * compact gzipped protobuf serialization via `androidx.ink.storage`.
+ * Maps SlateNote pen presets onto Jetpack Ink's public [StockBrushes] and calibrates
+ * Moto Pen Pro hardware pressure across StockBrushes.pressurePen()'s active modulation band
+ * using pure public APIs, plus compact protobuf serialization via `androidx.ink.storage`.
  */
 object BrushFactory {
 
     private const val HIGHLIGHTER_ALPHA = 0x62
+
+    data class PressureCurveSpec(
+        val gamma: Float,
+        val minMappedPressure: Float,
+        val maxMappedPressure: Float
+    )
+
+    /**
+     * StockBrushes.pressurePen() modulates stroke thickness smoothly for normalized pressures in
+     * [0.80f..1.00f] (1.0x..1.5x). Remapping raw Moto Pen pressure [0..1] into [0.78f..1.00f]
+     * makes light-to-firm stylus strokes visibly responsive across the full tactile pressure range.
+     */
+    fun pressureCurveSpec(sensitivity: PressureSensitivity): PressureCurveSpec = when (sensitivity) {
+        PressureSensitivity.SOFT -> PressureCurveSpec(gamma = 0.65f, minMappedPressure = 0.80f, maxMappedPressure = 1.00f)
+        PressureSensitivity.NATURAL -> PressureCurveSpec(gamma = 0.90f, minMappedPressure = 0.78f, maxMappedPressure = 1.00f)
+        PressureSensitivity.FIRM -> PressureCurveSpec(gamma = 1.25f, minMappedPressure = 0.76f, maxMappedPressure = 1.00f)
+    }
+
+    fun mapStylusPressure(rawPressure: Float, sensitivity: PressureSensitivity): Float {
+        if (!rawPressure.isFinite() || rawPressure < 0f) return 0.86f
+        val clamped = rawPressure.coerceIn(0f, 1f)
+        val spec = pressureCurveSpec(sensitivity)
+        val curved = clamped.pow(spec.gamma)
+        return (spec.minMappedPressure + (spec.maxMappedPressure - spec.minMappedPressure) * curved)
+            .coerceIn(0.76f, 1.00f)
+    }
 
     fun brushFamilyFor(penStyle: PenStyle): BrushFamily = when (penStyle) {
         PenStyle.PRESSURE_PEN -> StockBrushes.pressurePen()

@@ -30,11 +30,13 @@ import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
 import com.slatenote.app.model.NotebookSummary
 import com.slatenote.app.model.OutlineNode
+import com.slatenote.app.model.PageFlowMode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenStyle
 import com.slatenote.app.model.PenWorkspaceConfig
+import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.ShapeKind
 import com.slatenote.app.model.StylusButtonAction
 import com.slatenote.app.model.TextDocBlock
@@ -52,6 +54,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
+data class StylusTelemetry(
+    val pressure: Float = 0f,
+    val tiltDegrees: Float = 0f,
+    val lastButtonSignal: String = "Press Moto Pen side button to test",
+    val eventCount: Int = 0
+)
+
 data class SlateNoteUiState(
     val isInitialized: Boolean = false,
     val library: LibrarySnapshot = LibrarySnapshot(),
@@ -68,6 +77,8 @@ data class SlateNoteUiState(
     val openNotebook: NotebookSummary? = null,
     val openPages: List<NotePageData> = emptyList(),
     val currentPageIndex: Int = 0,
+    val scrollToPageNonce: Long = 0L,
+    val scrollTargetPageIndex: Int = 0,
     val activeTool: EditorTool = EditorTool.PEN,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -78,6 +89,7 @@ data class SlateNoteUiState(
     val selectedSticker: NoteStickerItem? = null,
     val selectedTape: NoteTapeItem? = null,
     val minimapState: WhiteboardMinimapState? = null,
+    val stylusTelemetry: StylusTelemetry = StylusTelemetry(),
     val isBusy: Boolean = false,
     val statusMessage: String? = null
 ) {
@@ -252,6 +264,7 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
     fun createAndOpenNotebook(
         title: String,
         documentKind: DocumentKind = DocumentKind.NOTEBOOK,
+        pageFlowMode: PageFlowMode = PageFlowMode.CONTINUOUS,
         coverStyle: CoverStyle = CoverStyle.MIDNIGHT_SLATE,
         template: PaperTemplate = PaperTemplate.RULED,
         paperColor: PaperColor = PaperColor.IVORY,
@@ -263,6 +276,7 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                 title = title,
                 folderId = folderId,
                 documentKind = documentKind,
+                pageFlowMode = pageFlowMode,
                 coverStyle = coverStyle,
                 template = template,
                 paperColor = paperColor,
@@ -407,6 +421,8 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
                     openNotebook = loaded.first,
                     openPages = loaded.second,
                     currentPageIndex = 0,
+                    scrollToPageNonce = it.scrollToPageNonce + 1L,
+                    scrollTargetPageIndex = 0,
                     activeTool = EditorTool.PEN,
                     canUndo = false,
                     canRedo = false,
@@ -440,14 +456,55 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setPageFlowMode(mode: PageFlowMode) {
+        val nb = _uiState.value.openNotebook ?: return
+        if (nb.pageFlowMode == mode) return
+        viewModelScope.launch {
+            flushPendingSaves()
+            repository.updateNotebookSummary(nb.id) {
+                it.copy(pageFlowMode = mode, updatedAt = System.currentTimeMillis())
+            }
+            _uiState.update { s ->
+                s.copy(
+                    openNotebook = s.openNotebook?.copy(pageFlowMode = mode),
+                    scrollToPageNonce = s.scrollToPageNonce + 1L,
+                    scrollTargetPageIndex = s.currentPageIndex,
+                    statusMessage = "Switched to ${mode.label}"
+                )
+            }
+        }
+    }
+
+    fun onScrolledPageChanged(index: Int) {
+        val pages = _uiState.value.openPages
+        if (index in pages.indices && index != _uiState.value.currentPageIndex) {
+            _uiState.update { it.copy(currentPageIndex = index) }
+        }
+    }
+
     fun selectPage(index: Int) {
         val pages = _uiState.value.openPages
-        if (index !in pages.indices || index == _uiState.value.currentPageIndex) return
+        if (index !in pages.indices) return
+        val isContinuous = _uiState.value.openNotebook?.pageFlowMode == PageFlowMode.CONTINUOUS &&
+            _uiState.value.openNotebook?.documentKind == DocumentKind.NOTEBOOK
+        if (isContinuous) {
+            _uiState.update {
+                it.copy(
+                    currentPageIndex = index,
+                    scrollToPageNonce = it.scrollToPageNonce + 1L,
+                    scrollTargetPageIndex = index
+                )
+            }
+            return
+        }
+        if (index == _uiState.value.currentPageIndex) return
         viewModelScope.launch {
             flushPendingSaves()
             _uiState.update {
                 it.copy(
                     currentPageIndex = index,
+                    scrollToPageNonce = it.scrollToPageNonce + 1L,
+                    scrollTargetPageIndex = index,
                     canUndo = false,
                     canRedo = false,
                     lassoSelection = LassoSelectionState(),
@@ -490,12 +547,15 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             flushPendingSaves()
             repository.saveNotebookPagesOrderAndCreateMissing(nb.id, nextPages)
+            val isContinuous = nb.pageFlowMode == PageFlowMode.CONTINUOUS && nb.documentKind == DocumentKind.NOTEBOOK
             _uiState.update {
                 it.copy(
                     openPages = nextPages,
                     currentPageIndex = insertIdx,
-                    canUndo = false,
-                    canRedo = false,
+                    scrollToPageNonce = it.scrollToPageNonce + 1L,
+                    scrollTargetPageIndex = insertIdx,
+                    canUndo = if (isContinuous) it.canUndo else false,
+                    canRedo = if (isContinuous) it.canRedo else false,
                     lassoSelection = LassoSelectionState()
                 )
             }
@@ -761,6 +821,28 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(minimapState = minimap) }
     }
 
+    fun updateStylusTelemetry(pressure: Float, tiltDegrees: Float) {
+        _uiState.update { s ->
+            s.copy(
+                stylusTelemetry = s.stylusTelemetry.copy(
+                    pressure = pressure.coerceIn(0f, 1f),
+                    tiltDegrees = tiltDegrees
+                )
+            )
+        }
+    }
+
+    fun recordStylusButtonSignal(signal: String) {
+        _uiState.update { s ->
+            s.copy(
+                stylusTelemetry = s.stylusTelemetry.copy(
+                    lastButtonSignal = signal,
+                    eventCount = s.stylusTelemetry.eventCount + 1
+                )
+            )
+        }
+    }
+
     // Pen & Goodnotes Feature Config Updaters
     fun selectPenStyle(style: PenStyle) {
         viewModelScope.launch {
@@ -783,13 +865,29 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectThicknessIndex(idx: Int) {
         viewModelScope.launch {
-            repository.updateWorkspaceConfig { it.copy(activeThicknessIndex = idx.coerceIn(0, 2)) }
+            repository.updateWorkspaceConfig { cfg ->
+                cfg.copy(activeThicknessIndex = idx.coerceIn(0, (cfg.thicknessPresets.size - 1).coerceAtLeast(0)))
+            }
+        }
+    }
+
+    fun setSelectedPresetThickness(size: Float) {
+        val clamped = size.coerceIn(0.8f, 24f)
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { cfg ->
+                val list = cfg.thicknessPresets.toMutableList()
+                val idx = cfg.activeThicknessIndex.coerceIn(0, list.lastIndex)
+                if (idx in list.indices) {
+                    list[idx] = clamped
+                }
+                cfg.copy(thicknessPresets = list)
+            }
         }
     }
 
     fun setHighlighterSize(size: Float) {
         viewModelScope.launch {
-            repository.updateWorkspaceConfig { it.copy(highlighterSize = size.coerceIn(14f, 64f)) }
+            repository.updateWorkspaceConfig { it.copy(highlighterSize = size.coerceIn(10f, 72f)) }
         }
     }
 
@@ -824,9 +922,49 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setPressureSensitivity(sensitivity: PressureSensitivity) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(pressureSensitivity = sensitivity) }
+        }
+    }
+
+    fun toggleZoomLock() {
+        val next = !_uiState.value.config.zoomLocked
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(zoomLocked = next) }
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (next) {
+                        "Zoom locked at ${(it.zoom * 100).toInt()}%"
+                    } else {
+                        "Zoom unlocked"
+                    }
+                )
+            }
+        }
+    }
+
+    fun setZoomLocked(locked: Boolean) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(zoomLocked = locked) }
+        }
+    }
+
     fun setStylusButtonAction(action: StylusButtonAction) {
         viewModelScope.launch {
             repository.updateWorkspaceConfig { it.copy(stylusButtonAction = action) }
+        }
+    }
+
+    fun setStylusButtonClickAction(action: StylusButtonAction) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(stylusButtonClickAction = action) }
+        }
+    }
+
+    fun setStylusButtonDoubleClickAction(action: StylusButtonAction) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(stylusButtonDoubleClickAction = action) }
         }
     }
 

@@ -110,6 +110,7 @@ import com.slatenote.app.model.FolderItem
 import com.slatenote.app.model.LibraryDestination
 import com.slatenote.app.model.LibrarySortOrder
 import com.slatenote.app.model.NotebookSummary
+import com.slatenote.app.model.PageFlowMode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
@@ -418,9 +419,9 @@ fun LibraryScreen(
         NewNotebookDialog(
             initialKind = newDocInitialKind,
             onDismiss = { showNewNotebookDialog = false },
-            onCreate = { title, kind, cover, template, color, size ->
+            onCreate = { title, kind, flowMode, cover, template, color, size ->
                 showNewNotebookDialog = false
-                viewModel.createAndOpenNotebook(title, kind, cover, template, color, size)
+                viewModel.createAndOpenNotebook(title, kind, flowMode, cover, template, color, size)
             }
         )
     }
@@ -697,30 +698,30 @@ private fun LibraryTopBar(
                             Text("Empty Trash")
                         }
                     } else {
-                        FilledTonalButton(onClick = onQuickNote) {
-                            Icon(Icons.Default.Bolt, null, modifier = Modifier.size(18.dp))
+                        FilledTonalButton(onClick = onQuickNote, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Default.Bolt, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Quick Note")
+                            Text("Quick Note", fontSize = 13.sp)
                         }
-                        FilledTonalButton(onClick = onNewWhiteboard) {
-                            Icon(Icons.Default.Dashboard, null, modifier = Modifier.size(18.dp))
+                        FilledTonalButton(onClick = onNewWhiteboard, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Default.Dashboard, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Whiteboard")
+                            Text("Board", fontSize = 13.sp)
                         }
-                        FilledTonalButton(onClick = onNewTextDoc) {
-                            Icon(Icons.AutoMirrored.Filled.Article, null, modifier = Modifier.size(18.dp))
+                        FilledTonalButton(onClick = onNewTextDoc, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.Article, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Text Doc")
+                            Text("Doc", fontSize = 13.sp)
                         }
-                        FilledTonalButton(onClick = onImportPdf) {
-                            Icon(Icons.Default.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+                        FilledTonalButton(onClick = onImportPdf, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Default.PictureAsPdf, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Import PDF")
+                            Text("PDF", fontSize = 13.sp)
                         }
-                        Button(onClick = onNewNotebook) {
-                            Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                        Button(onClick = onNewNotebook, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Default.Add, null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("New Notebook")
+                            Text("New Notebook", fontSize = 13.sp)
                         }
                     }
                 }
@@ -734,10 +735,10 @@ private fun LibraryTopBar(
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = onSearchChanged,
-                    placeholder = { Text("Search notebooks, outlines, sticky notes & text...") },
+                    placeholder = { Text("Search notebooks, outlines, stickers & text...") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.weight(1f)
                 )
 
@@ -905,7 +906,7 @@ private fun NotebookGridCard(
                 val meta = when (notebook.documentKind) {
                     DocumentKind.WHITEBOARD -> "Whiteboard · ${formatShortDate(notebook.updatedAt)}"
                     DocumentKind.TEXT_DOCUMENT -> "Text Doc · ${formatShortDate(notebook.updatedAt)}"
-                    DocumentKind.NOTEBOOK -> "${notebook.pageIds.size} pg · ${formatShortDate(notebook.updatedAt)}"
+                    DocumentKind.NOTEBOOK -> "${notebook.pageIds.size}p · ${notebook.pageFlowMode.label} · ${formatShortDate(notebook.updatedAt)}"
                 }
                 Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1186,10 +1187,11 @@ private fun EmptyLibraryView(
 private fun NewNotebookDialog(
     initialKind: DocumentKind,
     onDismiss: () -> Unit,
-    onCreate: (String, DocumentKind, CoverStyle, PaperTemplate, PaperColor, PageSizePreset) -> Unit
+    onCreate: (String, DocumentKind, PageFlowMode, CoverStyle, PaperTemplate, PaperColor, PageSizePreset) -> Unit
 ) {
     var title by remember { mutableStateOf("Untitled") }
     var selectedKind by remember { mutableStateOf(initialKind) }
+    var selectedFlowMode by remember { mutableStateOf(PageFlowMode.CONTINUOUS) }
     var selectedCover by remember { mutableStateOf(CoverStyle.MIDNIGHT_SLATE) }
     var selectedTemplate by remember { mutableStateOf(PaperTemplate.RULED) }
     var selectedPaperColor by remember { mutableStateOf(PaperColor.IVORY) }
@@ -1309,6 +1311,17 @@ private fun NewNotebookDialog(
                     }
 
                     if (selectedKind == DocumentKind.NOTEBOOK) {
+                        Text("Page Layout Mode", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PageFlowMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = selectedFlowMode == mode,
+                                    onClick = { selectedFlowMode = mode },
+                                    label = { Text(mode.label) }
+                                )
+                            }
+                        }
+
                         Text("Page Size", style = MaterialTheme.typography.labelLarge)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1328,7 +1341,7 @@ private fun NewNotebookDialog(
         },
         confirmButton = {
             Button(onClick = {
-                onCreate(title, selectedKind, selectedCover, selectedTemplate, selectedPaperColor, selectedSize)
+                onCreate(title, selectedKind, selectedFlowMode, selectedCover, selectedTemplate, selectedPaperColor, selectedSize)
             }) { Text("Create & Open") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

@@ -10,6 +10,7 @@ import com.slatenote.app.model.NoteTapeItem
 import com.slatenote.app.model.NoteTextBox
 import com.slatenote.app.model.NotebookSummary
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.StickerKind
 import com.slatenote.app.model.TextBlockType
 import com.slatenote.app.model.TextDocBlock
@@ -65,8 +66,21 @@ class BrushFactoryAndPdfRenderTest {
         val canvas = Canvas(bmp)
         PdfDocumentController.drawTape(canvas, NoteTapeItem(x = 20f, y = 20f, width = 200f, revealed = false), 1f)
         PdfDocumentController.drawTape(canvas, NoteTapeItem(x = 20f, y = 90f, width = 200f, revealed = true), 1f)
-        PdfDocumentController.drawSticker(canvas, NoteStickerItem(kind = StickerKind.STICKY_YELLOW, x = 40f, y = 180f, label = "Key Idea"))
+        for (kind in StickerKind.entries) {
+            PdfDocumentController.drawSticker(
+                canvas,
+                NoteStickerItem(kind = kind, x = 40f, y = 180f, width = 240f, height = 180f, label = kind.label)
+            )
+        }
         bmp.recycle()
+
+        val natCurve = BrushFactory.pressureCurveSpec(PressureSensitivity.NATURAL)
+        assertThat(natCurve.minMappedPressure).isAtLeast(0.75f)
+        assertThat(natCurve.minMappedPressure).isAtMost(0.85f)
+        assertThat(BrushFactory.mapStylusPressure(0.10f, PressureSensitivity.SOFT))
+            .isLessThan(BrushFactory.mapStylusPressure(0.85f, PressureSensitivity.SOFT))
+        assertThat(BrushFactory.mapStylusPressure(0.95f, PressureSensitivity.NATURAL))
+            .isAtLeast(0.97f)
 
         val summary = NotebookSummary(title = "Spec", documentKind = DocumentKind.TEXT_DOCUMENT)
         val page = NotePageData(

@@ -10,6 +10,7 @@ import com.slatenote.app.model.LibrarySnapshot
 import com.slatenote.app.model.NotePageData
 import com.slatenote.app.model.NoteTextBox
 import com.slatenote.app.model.NotebookSummary
+import com.slatenote.app.model.PageFlowMode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
@@ -87,9 +88,24 @@ class NoteRepository(
 
     private fun loadConfigLocked(): PenWorkspaceConfig {
         if (!settingsFile.exists()) return PenWorkspaceConfig()
-        return runCatching {
+        val parsed = runCatching {
             json.decodeFromString<PenWorkspaceConfig>(settingsFile.readText(Charsets.UTF_8))
         }.getOrDefault(PenWorkspaceConfig())
+        val upgradedPresets = if (parsed.thicknessPresets.size < 5) {
+            PenWorkspaceConfig().thicknessPresets
+        } else {
+            parsed.thicknessPresets
+        }
+        val upgradedHl = if (parsed.highlighterThicknessPresets.size < 5) {
+            PenWorkspaceConfig().highlighterThicknessPresets
+        } else {
+            parsed.highlighterThicknessPresets
+        }
+        return parsed.copy(
+            thicknessPresets = upgradedPresets,
+            highlighterThicknessPresets = upgradedHl,
+            activeThicknessIndex = parsed.activeThicknessIndex.coerceIn(0, upgradedPresets.lastIndex)
+        )
     }
 
     private fun writeTextAtomicLocked(target: File, text: String) {
@@ -201,6 +217,7 @@ class NoteRepository(
         template: PaperTemplate = PaperTemplate.RULED,
         paperColor: PaperColor = PaperColor.IVORY,
         pageSize: PageSizePreset = PageSizePreset.A4_PORTRAIT,
+        pageFlowMode: PageFlowMode = PageFlowMode.CONTINUOUS,
         initialPages: List<NotePageData>? = null,
         isPdfBacked: Boolean = false
     ): NotebookSummary {
@@ -241,6 +258,7 @@ class NoteRepository(
                     title = title.trim().ifBlank { "Untitled Note" },
                     folderId = folderId,
                     documentKind = documentKind,
+                    pageFlowMode = pageFlowMode,
                     coverStyle = coverStyle,
                     defaultTemplate = resolvedTemplate,
                     defaultPaperColor = paperColor,

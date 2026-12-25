@@ -56,5 +56,13 @@ class InkAndStrokeInstrumentedTest {
 
         val moved = InkGeometryUtils.transformStroke(restored, dx = 400f, dy = 400f)
         assertThat(InkGeometryUtils.strokeInsideLasso(moved, lasso)).isFalse()
+
+        val softBrush = BrushFactory.createBrush(PenStyle.PRESSURE_PEN, 0xFF0F172A, 6f)
+        val crossBorder = InkGeometryUtils.createShapeStroke(ShapeKind.LINE, -40f, 50f, 200f, 50f, softBrush)!!
+        val clipped = InkGeometryUtils.clipStrokeToPageBounds(crossBorder, 100f, 100f, inset = 1.5f)
+        assertThat(clipped).hasSize(1)
+        val clippedBox = clipped.first().shape.computeBoundingBox()!!
+        assertThat(clippedBox.xMin).isAtLeast(1.4f)
+        assertThat(clippedBox.xMax).isAtMost(98.6f)
     }
 }

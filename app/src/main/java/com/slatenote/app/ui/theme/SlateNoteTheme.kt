@@ -12,52 +12,53 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0284C7),
+    primary = Color(0xFF0F62FE),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF0C4A6E),
+    primaryContainer = Color(0xFFE5EEFF),
+    onPrimaryContainer = Color(0xFF002D82),
     secondary = Color(0xFF475569),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE2E8F0),
+    secondaryContainer = Color(0xFFE8EEF5),
     onSecondaryContainer = Color(0xFF1E293B),
-    background = Color(0xFFF4F6FA),
+    background = Color(0xFFF3F6FB),
     onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFFEEF2F7),
     onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFCBD5E1),
+    outline = Color(0xFFD5DEE8),
     error = Color(0xFFDC2626)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF082F49),
-    primaryContainer = Color(0xFF0C4A6E),
-    onPrimaryContainer = Color(0xFFE0F2FE),
+    primary = Color(0xFF60A5FA),
+    onPrimary = Color(0xFF082047),
+    primaryContainer = Color(0xFF16356B),
+    onPrimaryContainer = Color(0xFFDBEAFE),
     secondary = Color(0xFF94A3B8),
     onSecondary = Color(0xFF0F172A),
-    secondaryContainer = Color(0xFF334155),
+    secondaryContainer = Color(0xFF283548),
     onSecondaryContainer = Color(0xFFF1F5F9),
-    background = Color(0xFF0F172A),
+    background = Color(0xFF0B1120),
     onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF1E293B),
+    surface = Color(0xFF161F30),
     onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF283548),
+    surfaceVariant = Color(0xFF222E44),
     onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF475569),
+    outline = Color(0xFF394863),
     error = Color(0xFFF87171)
 )
 
 private val SlateTypography = Typography(
     headlineSmall = TextStyle(
         fontSize = 22.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.2).sp
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
@@ -65,7 +66,13 @@ private val SlateTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
-        fontWeight = FontWeight.Medium
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum"
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum"
     )
 )
 

@@ -2,6 +2,10 @@ package com.slatenote.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -31,9 +35,17 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: SlateNoteViewModel by viewModels()
 
+    /**
+     * Registered by the active canvas so Window-level stylus button KeyEvents and
+     * GenericMotionEvents can be intercepted before Android triggers system menus.
+     */
+    var activeStylusKeyInterceptor: ((KeyEvent) -> Boolean)? = null
+    var activeStylusMotionInterceptor: ((MotionEvent) -> Boolean)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        installWindowStylusInterceptor()
         handleIncomingPdfIntent(intent)
 
         setContent {
@@ -73,6 +85,38 @@ class MainActivity : ComponentActivity() {
                             .padding(16.dp)
                     )
                 }
+            }
+        }
+    }
+
+    private fun installWindowStylusInterceptor() {
+        val baseCallback = window.callback ?: return
+        window.callback = object : Window.Callback by baseCallback {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                val interceptor = activeStylusKeyInterceptor
+                if (interceptor != null && interceptor(event)) {
+                    return true
+                }
+                return baseCallback.dispatchKeyEvent(event)
+            }
+
+            override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+                val isStylusEvent = event.isFromSource(InputDevice.SOURCE_STYLUS) ||
+                    (event.pointerCount > 0 && (
+                        event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
+                            event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
+                        ))
+                if (isStylusEvent &&
+                    (event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
+                        event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE ||
+                        (event.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0)
+                ) {
+                    val interceptor = activeStylusMotionInterceptor
+                    if (interceptor != null && interceptor(event)) {
+                        return true
+                    }
+                }
+                return baseCallback.dispatchGenericMotionEvent(event)
             }
         }
     }
