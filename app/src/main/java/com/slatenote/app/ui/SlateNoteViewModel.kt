@@ -955,6 +955,19 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setStudioTheme(themeId: String) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(studioThemeId = themeId) }
+        }
+    }
+
+    fun cycleStudioTheme() {
+        val ids = listOf("studio-bone", "studio-vermilion", "studio-emerald", "editorial-noir")
+        val cur = _uiState.value.config.studioThemeId
+        val next = ids[(ids.indexOf(cur) + 1) % ids.size]
+        setStudioTheme(next)
+    }
+
     fun toggleZoomLock() {
         val next = !_uiState.value.config.zoomLocked
         viewModelScope.launch {

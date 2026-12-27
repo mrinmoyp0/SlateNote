@@ -3,31 +3,13 @@ package com.slatenote.app.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-
-private val AuroraColors = darkColorScheme(
-    primary = Color(0xFF67E8F9),
-    onPrimary = Color(0xFF06253A),
-    primaryContainer = Color(0xFF1D4168),
-    onPrimaryContainer = Color(0xFFE0F7FA),
-    secondary = Color(0xFFA78BFA),
-    onSecondary = Color(0xFF1E1348),
-    secondaryContainer = Color(0xFF2D2559),
-    onSecondaryContainer = Color(0xFFEDE9FE),
-    tertiary = Color(0xFF2DD4BF),
-    background = Color(0xFF0A1429),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF152544),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF1F3359),
-    onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF426291),
-    error = Color(0xFFF87171)
-)
 
 private val SlateTypography = Typography(
     headlineSmall = TextStyle(
@@ -37,7 +19,7 @@ private val SlateTypography = Typography(
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
@@ -63,11 +45,55 @@ private val SlateTypography = Typography(
 
 @Composable
 fun SlateNoteTheme(
+    studioThemeId: String = "studio-bone",
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = AuroraColors,
-        typography = SlateTypography,
-        content = content
-    )
+    val preset = VeloThemes.resolve(studioThemeId)
+    val colorScheme = if (preset.isDark) {
+        darkColorScheme(
+            primary = preset.highlight,
+            onPrimary = Color(0xFFF4F3EE),
+            primaryContainer = preset.highlight.copy(alpha = 0.22f),
+            onPrimaryContainer = Color(0xFFF4F3EE),
+            secondary = preset.highlightEnd,
+            onSecondary = Color(0xFFF4F3EE),
+            secondaryContainer = preset.buttonBg,
+            onSecondaryContainer = preset.text,
+            background = preset.surface,
+            onBackground = preset.text,
+            surface = preset.cardSurface,
+            onSurface = preset.text,
+            surfaceVariant = preset.buttonBg,
+            onSurfaceVariant = preset.mutedText,
+            outline = preset.border,
+            error = Color(0xFFF87171)
+        )
+    } else {
+        lightColorScheme(
+            primary = preset.highlight,
+            onPrimary = Color(0xFFF4F3EE),
+            primaryContainer = preset.highlight.copy(alpha = 0.14f),
+            onPrimaryContainer = preset.text,
+            secondary = preset.highlightEnd,
+            onSecondary = Color(0xFFF4F3EE),
+            secondaryContainer = preset.buttonBg,
+            onSecondaryContainer = preset.text,
+            background = preset.surface,
+            onBackground = preset.text,
+            surface = preset.cardSurface,
+            onSurface = preset.text,
+            surfaceVariant = preset.buttonBg,
+            onSurfaceVariant = preset.mutedText,
+            outline = preset.border,
+            error = Color(0xFFDC2626)
+        )
+    }
+
+    CompositionLocalProvider(LocalVeloTheme provides preset) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = SlateTypography,
+            content = content
+        )
+    }
 }

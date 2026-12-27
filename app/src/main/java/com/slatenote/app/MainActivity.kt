@@ -30,8 +30,9 @@ import com.slatenote.app.ui.SlateNoteViewModel
 import com.slatenote.app.ui.editor.EditorScreen
 import com.slatenote.app.ui.editor.TextDocumentScreen
 import com.slatenote.app.ui.library.LibraryScreen
-import com.slatenote.app.ui.theme.AuroraBackdropCanvas
 import com.slatenote.app.ui.theme.SlateNoteTheme
+import com.slatenote.app.ui.theme.VeloStudioBackdropCanvas
+import com.slatenote.app.ui.theme.VeloThemes
 
 class MainActivity : ComponentActivity() {
 
@@ -46,16 +47,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
+        enableEdgeToEdge()
         installWindowStylusInterceptor()
         handleIncomingPdfIntent(intent)
 
         setContent {
-            SlateNoteTheme {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val preset = VeloThemes.resolve(uiState.config.studioThemeId)
+
+            LaunchedEffect(preset.isDark) {
+                val barStyle = if (preset.isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+
+            SlateNoteTheme(studioThemeId = uiState.config.studioThemeId) {
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 LaunchedEffect(uiState.statusMessage) {
@@ -67,7 +79,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    AuroraBackdropCanvas(modifier = Modifier.fillMaxSize())
+                    VeloStudioBackdropCanvas(preset = preset, modifier = Modifier.fillMaxSize())
 
                     Box(
                         modifier = Modifier

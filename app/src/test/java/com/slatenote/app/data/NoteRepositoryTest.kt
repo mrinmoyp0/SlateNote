@@ -211,7 +211,8 @@ class NoteRepositoryTest {
                 zoomLocked = true,
                 pressureSensitivity = PressureSensitivity.SOFT,
                 stylusButtonClickAction = StylusButtonAction.CYCLE_THICKNESS,
-                stylusButtonDoubleClickAction = StylusButtonAction.REDO
+                stylusButtonDoubleClickAction = StylusButtonAction.REDO,
+                studioThemeId = "editorial-noir"
             )
         }
         val reloadedRepo = NoteRepository(root)
@@ -222,6 +223,7 @@ class NoteRepositoryTest {
         assertThat(cfg.pressureSensitivity).isEqualTo(PressureSensitivity.SOFT)
         assertThat(cfg.stylusButtonClickAction).isEqualTo(StylusButtonAction.CYCLE_THICKNESS)
         assertThat(cfg.stylusButtonDoubleClickAction).isEqualTo(StylusButtonAction.REDO)
+        assertThat(cfg.studioThemeId).isEqualTo("editorial-noir")
 
         val previews = repo.loadRecentNotePreviews(limit = 5)
         assertThat(previews).containsKey(textDoc.id)

@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +80,11 @@ import com.slatenote.app.model.TextBlockType
 import com.slatenote.app.model.TextDocBlock
 import com.slatenote.app.ui.SlateNoteUiState
 import com.slatenote.app.ui.SlateNoteViewModel
-import com.slatenote.app.ui.theme.auroraGlassSurface
+import com.slatenote.app.ui.theme.LocalVeloTheme
+import com.slatenote.app.ui.theme.VeloBrandLogoIcon
+import com.slatenote.app.ui.theme.VeloChromeButton
+import com.slatenote.app.ui.theme.accentGradientBrush
+import com.slatenote.app.ui.theme.headerBrush
 import kotlinx.coroutines.launch
 
 /**
@@ -141,59 +146,69 @@ fun TextDocumentScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = Color.Transparent,
-            shadowElevation = 8.dp,
+    val theme = LocalVeloTheme.current
+    Column(modifier = Modifier.fillMaxSize()) {
+        // VeloBrowser Architectural Top Chrome Header
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .auroraGlassSurface(RoundedCornerShape(22.dp), darkGlass = true)
+                .background(theme.headerBrush())
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(52.dp)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { viewModel.closeNotebook() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Library")
-                }
+                VeloChromeButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    onClick = { viewModel.closeNotebook() },
+                    modifier = Modifier.padding(end = 10.dp)
+                )
+                VeloBrandLogoIcon(modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(notebook.title, style = MaterialTheme.typography.titleMedium)
+                    Text(notebook.title, style = MaterialTheme.typography.titleMedium, color = theme.text)
                     Text(
-                        "Text Document · ${blocks.size} blocks · Stylus Handwriting Ready",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        "[ TEXT DOC · ${blocks.size} BLOCKS · MOTO PEN READY ]",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                        color = theme.mutedText
                     )
                 }
 
-                TextButton(onClick = {
-                    val newBlock = TextDocBlock(type = TextBlockType.BODY, text = "")
-                    viewModel.updateTextDocBlocks(blocks + newBlock)
-                    focusedBlockId = newBlock.id
-                }) {
-                    Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Block")
-                }
-
-                IconButton(onClick = {
-                    imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    Icon(Icons.Default.Image, contentDescription = "Insert Image")
-                }
-
-                Box {
-                    IconButton(onClick = { showExportMenu = true }) {
-                        Icon(Icons.Default.Share, contentDescription = "Export")
+                VeloChromeButton(
+                    text = "[ + BLOCK ]",
+                    icon = Icons.Default.Add,
+                    accentHighlight = true,
+                    onClick = {
+                        val newBlock = TextDocBlock(type = TextBlockType.BODY, text = "")
+                        viewModel.updateTextDocBlocks(blocks + newBlock)
+                        focusedBlockId = newBlock.id
                     }
+                )
+                Spacer(Modifier.width(6.dp))
+                VeloChromeButton(
+                    icon = Icons.Default.Image,
+                    text = "IMAGE",
+                    onClick = {
+                        imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                )
+                Spacer(Modifier.width(6.dp))
+                VeloChromeButton(
+                    text = "[ ${theme.shortName} ]",
+                    onClick = { viewModel.cycleStudioTheme() }
+                )
+                Spacer(Modifier.width(6.dp))
+                Box {
+                    VeloChromeButton(
+                        icon = Icons.Default.Share,
+                        text = "EXPORT",
+                        onClick = { showExportMenu = true }
+                    )
                     DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
                         DropdownMenuItem(
                             text = { Text("Share PDF") },
@@ -212,16 +227,13 @@ fun TextDocumentScreen(
                     }
                 }
             }
+            HorizontalDivider(color = theme.border)
         }
 
-        // Block Type Formatting Bar
+        // Block Type Formatting Strip
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color.Transparent,
-            shadowElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .auroraGlassSurface(RoundedCornerShape(20.dp), darkGlass = false)
+            color = theme.cardSurface,
+            modifier = Modifier.fillMaxWidth()
         ) {
             val focusedIdx = blocks.indexOfFirst { it.id == focusedBlockId }.coerceAtLeast(0)
             val focusedBlock = blocks.getOrNull(focusedIdx)
@@ -291,23 +303,25 @@ fun TextDocumentScreen(
             }
         }
 
-        // Centered Glass/Slate Paper Sheet for Structured Writing
+        HorizontalDivider(color = theme.border)
+
+        // Centered Editorial Paper Sheet for Structured Writing
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.TopCenter
         ) {
-            Surface(
+            Column(
                 modifier = Modifier
                     .widthIn(max = 880.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .auroraGlassSurface(RoundedCornerShape(24.dp), darkGlass = true),
-                shape = RoundedCornerShape(24.dp),
-                shadowElevation = 10.dp,
-                color = Color.Transparent
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(theme.cardSurface)
+                    .border(1.dp, theme.border, RoundedCornerShape(4.dp))
             ) {
+                Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(theme.accentGradientBrush()))
                 var numCounter = 1
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),

@@ -450,6 +450,7 @@ data class PenWorkspaceConfig(
     val rulerCenterY: Float = 680f,
     val rulerAngleDegrees: Float = 0f,
     val tapeColorArgb: Long = 0xFFFDE68AL,
+    val studioThemeId: String = "studio-bone",
     val visibleToolbarTools: List<EditorTool> = listOf(
         EditorTool.PEN,
         EditorTool.HIGHLIGHTER,
