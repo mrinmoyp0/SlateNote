@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top curled sheet with transparent evenOdd cutouts for both note bars -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M 54.8,60.2 C 42.5,55.5 32.8,50.5 32.8,40.2 C 32.8,31.2 41.8,26.2 55.5,26.2 L 68.5,26.2 C 71.8,26.2 73.4,29.0 71.8,32.0 C 67.4,40.2 61.2,50.2 54.8,60.2 Z M 44.5,34.4 L 60.5,34.4 A 1.9,1.9 0 0 1 62.4,36.3 A 1.9,1.9 0 0 1 60.5,38.2 L 44.5,38.2 A 1.9,1.9 0 0 1 42.6,36.3 A 1.9,1.9 0 0 1 44.5,34.4 Z M 45.0,41.6 L 56.8,41.6 A 1.9,1.9 0 0 1 58.7,43.5 A 1.9,1.9 0 0 1 56.8,45.4 L 45.0,45.4 A 1.9,1.9 0 0 1 43.1,43.5 A 1.9,1.9 0 0 1 45.0,41.6 Z" />
+
+    <!-- Left curled lobe separated by crisp negative-space crease from sheet and front fold -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 32.4,53.8 C 28.4,57.4 27.9,64.8 29.3,71.0 C 30.2,75.0 32.2,77.6 34.4,78.5 C 32.5,75.2 31.8,71.5 33.4,68.2 C 35.8,63.2 41.6,63.4 48.2,62.4 C 41.4,59.8 36.2,57.0 32.4,53.8 Z" />
+
+    <!-- Front sweeping curled ribbon fold -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 38.6,79.0 C 35.0,79.0 32.8,75.8 34.5,71.8 C 36.8,66.6 43.8,66.8 53.0,65.4 C 62.5,64.0 68.8,61.6 72.0,58.8 C 73.2,65.2 69.6,79.0 55.6,79.0 Z" />
+
+    <!-- Diagonal stylus pen separated cleanly from top sheet and front ribbon fold -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 73.6,34.2 A 3.2,3.2 0 0 1 78.2,38.8 L 65.4,52.4 L 60.2,56.6 Q 58.8,57.4 59.5,55.8 L 62.8,49.8 Z" />
+
+</vector>

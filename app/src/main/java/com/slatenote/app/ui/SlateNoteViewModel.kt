@@ -962,7 +962,7 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun cycleStudioTheme() {
-        val ids = listOf("studio-bone", "studio-vermilion", "studio-emerald", "editorial-noir")
+        val ids = listOf("studio-bone", "studio-vermilion", "studio-emerald", "editorial-noir", "system-you")
         val cur = _uiState.value.config.studioThemeId
         val next = ids[(ids.indexOf(cur) + 1) % ids.size]
         setStudioTheme(next)

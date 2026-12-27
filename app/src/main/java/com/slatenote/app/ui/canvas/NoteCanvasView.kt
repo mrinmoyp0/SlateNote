@@ -2,6 +2,7 @@ package com.slatenote.app.ui.canvas
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -463,7 +464,8 @@ class NoteCanvasView(
         activeTool = tool
         workspaceConfig = config
         if (themeChanged) {
-            val preset = VeloThemes.resolve(config.studioThemeId)
+            val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val preset = VeloThemes.resolveWithContext(context, config.studioThemeId, isNight)
             setBackgroundColor(preset.canvasDeskArgb)
             dryPageView.applyThemePreset(preset.isDark)
         }

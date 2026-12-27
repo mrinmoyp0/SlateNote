@@ -11,6 +11,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -53,7 +54,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val preset = VeloThemes.resolve(uiState.config.studioThemeId)
+            val preset = VeloThemes.resolveWithContext(
+                context = this,
+                id = uiState.config.studioThemeId,
+                isSystemDark = isSystemInDarkTheme()
+            )
 
             LaunchedEffect(preset.isDark) {
                 val barStyle = if (preset.isDark) {
