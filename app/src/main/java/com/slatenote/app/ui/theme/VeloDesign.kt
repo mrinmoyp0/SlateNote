@@ -39,11 +39,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -472,16 +477,68 @@ fun VeloBrandLogoIcon(
 }
 
 /**
+ * Draws a soft multi-layer drop shadow strictly OUTSIDE the pill outline using
+ * [ClipOp.Difference] so translucent liquid-glass fills never suffer muddy interior
+ * shadow bleed or Skia opaque-occluder punchout bands across floating toolbars.
+ */
+internal fun DrawScope.drawOuterLiquidGlassShadow(
+    shape: Shape,
+    preset: VeloThemePreset,
+    shadowElevation: Dp
+) {
+    if (shadowElevation <= 0.dp || size.width <= 0f || size.height <= 0f) return
+    val elevPx = shadowElevation.toPx()
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val interiorPath = Path().apply { addOutline(outline) }
+    val shadowColor = Color(0xFF0F172A)
+    val darkMult = if (preset.isDark) 1.6f else 1.0f
+    val layers = listOf(
+        0.95f to 0.012f,
+        0.70f to 0.020f,
+        0.48f to 0.030f,
+        0.28f to 0.042f,
+        0.12f to 0.055f
+    )
+    clipPath(path = interiorPath, clipOp = ClipOp.Difference) {
+        for ((spreadFrac, alpha) in layers) {
+            val spread = elevPx * 0.82f * spreadFrac
+            val dy = elevPx * 0.25f * spreadFrac
+            val layerAlpha = (alpha * darkMult).coerceAtMost(0.25f)
+            if (outline is Outline.Rounded) {
+                val rr = outline.roundRect
+                drawRoundRect(
+                    color = shadowColor.copy(alpha = layerAlpha),
+                    topLeft = Offset(-spread, -spread * 0.45f + dy),
+                    size = Size(size.width + spread * 2f, size.height + spread * 1.45f),
+                    cornerRadius = CornerRadius(
+                        rr.topLeftCornerRadius.x + spread,
+                        rr.topLeftCornerRadius.y + spread
+                    )
+                )
+            } else {
+                drawRect(
+                    color = shadowColor.copy(alpha = layerAlpha),
+                    topLeft = Offset(-spread, -spread * 0.45f + dy),
+                    size = Size(size.width + spread * 2f, size.height + spread * 1.45f)
+                )
+            }
+        }
+    }
+}
+
+/**
  * Translucent liquid-glass container used for Editor floating tool docks, brush
- * popovers, and page jump pills, featuring diagonal specular sheen + inner rim.
+ * popovers, and page jump pills, featuring an outer-only shadow halo, diagonal
+ * specular sheen, and crisp glass rim.
  */
 fun Modifier.veloLiquidGlassSurface(
     shape: Shape,
     preset: VeloThemePreset,
-    tintAlpha: Float = 0.86f
+    tintAlpha: Float = 0.86f,
+    shadowElevation: Dp = 10.dp
 ): Modifier {
-    val bgTop = if (preset.isDark) Color(0xE01A1615) else Color(0xDEFFFFFF)
-    val bgBot = if (preset.isDark) Color(0xCC12100F) else Color(0xCEF4F3EE)
+    val bgTop = if (preset.isDark) Color(0xE01A1615) else Color(0xE6FFFFFF)
+    val bgBot = if (preset.isDark) Color(0xCC12100F) else Color(0xD8F4F3EE)
     val rimBrush = Brush.linearGradient(
         colors = listOf(
             Color.White.copy(alpha = if (preset.isDark) 0.34f else 0.92f),
@@ -490,6 +547,13 @@ fun Modifier.veloLiquidGlassSurface(
         )
     )
     return this
+        .then(
+            if (shadowElevation > 0.dp) {
+                Modifier.drawBehind { drawOuterLiquidGlassShadow(shape, preset, shadowElevation) }
+            } else {
+                Modifier
+            }
+        )
         .clip(shape)
         .background(
             Brush.linearGradient(
@@ -509,6 +573,34 @@ fun Modifier.veloLiquidGlassSurface(
             )
         }
         .border(width = 1.dp, brush = rimBrush, shape = shape)
+}
+
+/**
+ * Pointer-isolating Liquid-Glass Surface wrapper that keeps Material [Surface]'s
+ * shadowElevation at 0dp so the outer-only shadow halo is rendered outside the
+ * translucent pill rather than clipped inside it.
+ */
+@Composable
+fun VeloLiquidGlassSurface(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    tintAlpha: Float = 0.86f,
+    shadowElevation: Dp = 10.dp,
+    content: @Composable () -> Unit
+) {
+    val theme = LocalVeloTheme.current
+    Surface(
+        shape = shape,
+        shadowElevation = 0.dp,
+        color = Color.Transparent,
+        modifier = modifier.veloLiquidGlassSurface(
+            shape = shape,
+            preset = theme,
+            tintAlpha = tintAlpha,
+            shadowElevation = shadowElevation
+        ),
+        content = content
+    )
 }
 
 /**

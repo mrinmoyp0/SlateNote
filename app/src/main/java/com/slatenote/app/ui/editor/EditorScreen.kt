@@ -148,9 +148,9 @@ import com.slatenote.app.ui.canvas.WhiteboardMinimapState
 import com.slatenote.app.ui.theme.LocalVeloTheme
 import com.slatenote.app.ui.theme.VeloBrandLogoIcon
 import com.slatenote.app.ui.theme.VeloChromeButton
+import com.slatenote.app.ui.theme.VeloLiquidGlassSurface
 import com.slatenote.app.ui.theme.accentGradientBrush
 import com.slatenote.app.ui.theme.headerBrush
-import com.slatenote.app.ui.theme.veloLiquidGlassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -856,14 +856,12 @@ fun EditorScreen(
 
             // Focus Mode Exit Pill (Top-Right Liquid Glass Capsule)
             if (isFocusMode) {
-                Surface(
+                VeloLiquidGlassSurface(
                     shape = RoundedCornerShape(18.dp),
                     shadowElevation = 10.dp,
-                    color = Color.Transparent,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(14.dp)
-                        .veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInWindow()
                             focusPillMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -915,11 +913,9 @@ fun EditorScreen(
                         }
                 ) {
                     if (!uiState.lassoSelection.isEmpty) {
-                        Surface(
+                        VeloLiquidGlassSurface(
                             shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 10.dp,
-                            color = Color.Transparent,
-                            modifier = Modifier.veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
+                            shadowElevation = 10.dp
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -968,11 +964,9 @@ fun EditorScreen(
                         }
                     } else if (selText != null && uiState.activeTool == EditorTool.TEXT) {
                         val matchedUrl = URL_REGEX.find(selText.text)?.value
-                        Surface(
+                        VeloLiquidGlassSurface(
                             shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 10.dp,
-                            color = Color.Transparent,
-                            modifier = Modifier.veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
+                            shadowElevation = 10.dp
                         ) {
                             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { editingTextBox = selText to false }) {
@@ -997,11 +991,9 @@ fun EditorScreen(
                             }
                         }
                     } else if (selImg != null && uiState.activeTool == EditorTool.IMAGE) {
-                        Surface(
+                        VeloLiquidGlassSurface(
                             shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 10.dp,
-                            color = Color.Transparent,
-                            modifier = Modifier.veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
+                            shadowElevation = 10.dp
                         ) {
                             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { croppingImage = selImg }) {
@@ -1018,11 +1010,9 @@ fun EditorScreen(
                             }
                         }
                     } else if (selSticker != null && uiState.activeTool == EditorTool.STICKER) {
-                        Surface(
+                        VeloLiquidGlassSurface(
                             shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 10.dp,
-                            color = Color.Transparent,
-                            modifier = Modifier.veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
+                            shadowElevation = 10.dp
                         ) {
                             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { editingSticker = selSticker }) {
@@ -1039,11 +1029,9 @@ fun EditorScreen(
                             }
                         }
                     } else if (selTape != null && uiState.activeTool == EditorTool.TAPE) {
-                        Surface(
+                        VeloLiquidGlassSurface(
                             shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 10.dp,
-                            color = Color.Transparent,
-                            modifier = Modifier.veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
+                            shadowElevation = 10.dp
                         ) {
                             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Tap tape to reveal/hide", fontSize = 12.sp, color = theme.text, modifier = Modifier.padding(horizontal = 6.dp))
@@ -1061,15 +1049,14 @@ fun EditorScreen(
             // Liquid-Glass Floating Ink & Pressure Studio Popover
             if (showBrushPopover && !isFocusMode && (uiState.activeTool == EditorTool.PEN || uiState.activeTool == EditorTool.HIGHLIGHTER)) {
                 val isHl = uiState.activeTool == EditorTool.HIGHLIGHTER
-                Surface(
+                VeloLiquidGlassSurface(
                     shape = RoundedCornerShape(20.dp),
+                    tintAlpha = 0.92f,
                     shadowElevation = 14.dp,
-                    color = Color.Transparent,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
                         .widthIn(max = 470.dp)
-                        .veloLiquidGlassSurface(RoundedCornerShape(20.dp), theme, tintAlpha = 0.92f)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInWindow()
                             brushPopoverMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -1196,14 +1183,12 @@ fun EditorScreen(
 
             // Bottom-Center Floating Liquid-Glass Ink Dock
             if (!isFocusMode) {
-                Surface(
+                VeloLiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
                     shadowElevation = 12.dp,
-                    color = Color.Transparent,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .veloLiquidGlassSurface(RoundedCornerShape(22.dp), theme)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInWindow()
                             toolDockMaskRect = RectF(b.left, b.top, b.right, b.bottom)
@@ -1521,18 +1506,16 @@ fun EditorScreen(
 
             // Liquid-Glass Page Jump Pill (Bottom-Right)
             if (!isWhiteboard && !isFocusMode) {
-                Surface(
+                VeloLiquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 16.dp, bottom = 86.dp)
-                        .veloLiquidGlassSurface(RoundedCornerShape(18.dp), theme)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInWindow()
                             pageNavMaskRect = RectF(b.left, b.top, b.right, b.bottom)
-                        },
-                    shape = RoundedCornerShape(18.dp),
-                    shadowElevation = 10.dp,
-                    color = Color.Transparent
+                        }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -1755,16 +1738,17 @@ private fun WhiteboardMinimapCard(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalVeloTheme.current
-    Surface(
-        modifier = modifier
-            .size(width = 148.dp, height = 112.dp)
-            .veloLiquidGlassSurface(RoundedCornerShape(16.dp), theme)
-            .clickable(onClick = onJumpToContent),
+    VeloLiquidGlassSurface(
         shape = RoundedCornerShape(16.dp),
         shadowElevation = 10.dp,
-        color = Color.Transparent
+        modifier = modifier.size(width = 148.dp, height = 112.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(onClick = onJumpToContent)
+                .padding(6.dp)
+        ) {
             ComposeCanvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(color = theme.surface, size = size)
                 minimap.itemDotsNorm.forEach { pt ->
