@@ -456,13 +456,12 @@ fun VeloNavRadioItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
+            .padding(vertical = 2.dp)
             .clip(shape)
             .background(if (selected) theme.tabActive else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (selected) theme.text else theme.border.copy(alpha = 0.55f),
-                shape = shape
+            .then(
+                if (selected) Modifier.border(1.dp, theme.text, shape)
+                else Modifier
             )
             .clickable(onClick = onClick)
             .height(38.dp),

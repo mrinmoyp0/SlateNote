@@ -3,7 +3,6 @@ package com.slatenote.app.ui.library
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +43,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
@@ -55,7 +52,6 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
@@ -73,7 +69,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -95,17 +90,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -124,7 +111,6 @@ import com.slatenote.app.model.PageFlowMode
 import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
-import com.slatenote.app.model.RecentNotePreview
 import com.slatenote.app.ui.SlateNoteUiState
 import com.slatenote.app.ui.SlateNoteViewModel
 import com.slatenote.app.ui.theme.LocalVeloTheme
@@ -169,6 +155,7 @@ fun LibraryScreen(
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showStudioMenu by remember { mutableStateOf(false) }
     var showThemeMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var renameNotebookTarget by remember { mutableStateOf<NotebookSummary?>(null) }
     var editFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
     var moveNotebookTarget by remember { mutableStateOf<NotebookSummary?>(null) }
@@ -248,19 +235,11 @@ fun LibraryScreen(
                 }
             }
         }
-        val order = if (uiState.filterTab == LibraryFilterTab.RECENT) LibrarySortOrder.RECENT else uiState.sortOrder
-        when (order) {
+        when (uiState.sortOrder) {
             LibrarySortOrder.RECENT -> base.sortedByDescending { it.updatedAt }
             LibrarySortOrder.TITLE -> base.sortedBy { it.title.lowercase() }
             LibrarySortOrder.CREATED -> base.sortedByDescending { it.createdAt }
         }
-    }
-
-    val recentHighlights = remember(uiState.library.notebooks) {
-        uiState.library.notebooks
-            .filter { !it.trashed }
-            .sortedByDescending { it.updatedAt }
-            .take(6)
     }
 
     val activeSelection = isSelectionMode || uiState.selectedLibraryNotebookIds.isNotEmpty()
@@ -271,7 +250,7 @@ fun LibraryScreen(
         val isWideTablet = maxWidth >= 780.dp
 
         val sidebarContent: @Composable () -> Unit = {
-            VeloEditorialSidebar(
+            VeloCleanSidebar(
                 uiState = uiState,
                 totalActiveCount = totalActiveCount,
                 onSelectDestination = { dest ->
@@ -291,49 +270,26 @@ fun LibraryScreen(
                     viewModel.openFolder(fid)
                     scope.launch { drawerState.close() }
                 },
-                onNewFolder = { showNewFolderDialog = true },
-                onExportBackup = { backupExportLauncher.launch("SlateNote_Backup.zip") },
-                onImportBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+                onNewFolder = { showNewFolderDialog = true }
             )
         }
 
-        val workspaceBodyContent: @Composable () -> Unit = {
+        val mainContent: @Composable () -> Unit = {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Architectural Chrome Header (matches VeloBrowser MainWindow TopChromeBorder!)
-                VeloTopChromeBar(
+                // Single Clean Top Omnibox & Utility Chrome Bar
+                VeloCleanTopBar(
                     isWideTablet = isWideTablet,
                     uiState = uiState,
                     activeSelection = activeSelection,
-                    totalNotes = totalActiveCount,
-                    totalPages = totalActivePages,
                     showThemeMenu = showThemeMenu,
+                    showSortMenu = showSortMenu,
                     showStudioMenu = showStudioMenu,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
-                    onSelectTab = { tab ->
-                        isSelectionMode = false
-                        viewModel.setFilterTab(tab)
-                    },
-                    onOpenTrash = {
-                        isSelectionMode = false
-                        viewModel.setDestination(LibraryDestination.TRASH)
-                    },
-                    onNewNotebook = {
-                        newDocInitialKind = DocumentKind.NOTEBOOK
-                        showNewNotebookDialog = true
-                    },
-                    onQuickNote = { viewModel.quickCreateNote() },
-                    onToggleThemeMenu = { showThemeMenu = !showThemeMenu },
-                    onDismissThemeMenu = { showThemeMenu = false },
-                    onSelectTheme = { id -> showThemeMenu = false; viewModel.setStudioTheme(id) },
-                    onToggleStudioMenu = { showStudioMenu = !showStudioMenu },
-                    onDismissStudioMenu = { showStudioMenu = false },
-                    onImportPdf = { showStudioMenu = false; pdfImportLauncher.launch(arrayOf("application/pdf")) },
-                    onNewFolder = { showStudioMenu = false; showNewFolderDialog = true },
-                    onExportBackup = { showStudioMenu = false; backupExportLauncher.launch("SlateNote_Backup.zip") },
-                    onImportBackup = { showStudioMenu = false; backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                     onSearchChanged = { viewModel.updateSearchQuery(it) },
-                    onSortChanged = { viewModel.setSortOrder(it) },
                     onToggleStylusOnly = { viewModel.toggleStylusOnlyMode() },
+                    onToggleSortMenu = { showSortMenu = !showSortMenu },
+                    onDismissSortMenu = { showSortMenu = false },
+                    onSortChanged = { o -> showSortMenu = false; viewModel.setSortOrder(o) },
                     onToggleGrid = { viewModel.toggleGridView() },
                     onToggleSelectMode = {
                         if (activeSelection) {
@@ -342,41 +298,48 @@ fun LibraryScreen(
                         } else {
                             isSelectionMode = true
                         }
-                    }
+                    },
+                    onToggleThemeMenu = { showThemeMenu = !showThemeMenu },
+                    onDismissThemeMenu = { showThemeMenu = false },
+                    onSelectTheme = { id -> showThemeMenu = false; viewModel.setStudioTheme(id) },
+                    onToggleStudioMenu = { showStudioMenu = !showStudioMenu },
+                    onDismissStudioMenu = { showStudioMenu = false },
+                    onImportPdf = { showStudioMenu = false; pdfImportLauncher.launch(arrayOf("application/pdf")) },
+                    onNewFolder = { showStudioMenu = false; showNewFolderDialog = true },
+                    onExportBackup = { showStudioMenu = false; backupExportLauncher.launch("SlateNote_Backup.zip") },
+                    onImportBackup = { showStudioMenu = false; backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
                 )
 
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (isWideTablet) {
-                        Box(modifier = Modifier.width(236.dp).fillMaxHeight()) {
+                        Box(modifier = Modifier.width(222.dp).fillMaxHeight()) {
                             sidebarContent()
                         }
                     }
 
-                    // Main Velo Start-Page Inspired Hero + Liquid Glass Notebooks Stage
+                    // Airy Main Showcase with Generous Breathing Room
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 196.dp),
+                        columns = GridCells.Adaptive(minSize = 204.dp),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 26.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        // 1. Editorial Wordmark Hero & Quick-Create Action Column (matches StartPageGenerator!)
+                        // Hero Row (Shown cleanly at root view when not searching/selecting)
                         if (uiState.searchQuery.isBlank() && uiState.destination != LibraryDestination.TRASH && !activeSelection && currentFolder == null) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                VeloEditorialHeroSection(
-                                    uiState = uiState,
-                                    onNewNotebook = {
+                                VeloCalmHeroRow(
+                                    totalNotebooks = totalActiveCount,
+                                    totalPages = totalActivePages,
+                                    onNewDocument = {
                                         newDocInitialKind = DocumentKind.NOTEBOOK
                                         showNewNotebookDialog = true
                                     },
                                     onQuickNote = { viewModel.quickCreateNote() },
-                                    onNewWhiteboard = { viewModel.quickCreateWhiteboard() },
-                                    onNewTextDoc = { viewModel.quickCreateTextDocument() },
                                     onImportPdf = { pdfImportLauncher.launch(arrayOf("application/pdf")) }
                                 )
                             }
                         } else {
-                            // Contextual Header (Folder / Search / Batch Selection / Trash)
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 VeloContextActionBar(
                                     uiState = uiState,
@@ -402,11 +365,11 @@ fun LibraryScreen(
                             }
                         }
 
-                        // 2. Folder Chips Row (sharp Studio cards)
+                        // Optional Folders Strip
                         if (childFolders.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(vertical = 2.dp)
                                 ) {
                                     items(childFolders, key = { it.id }) { folder ->
@@ -423,48 +386,27 @@ fun LibraryScreen(
                             }
                         }
 
-                        // 3. Strip Header ("FEATURED NOTEBOOKS ]") matching StartPageGenerator.strip-header
+                        // Quiet Section Label
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = when {
-                                        uiState.searchQuery.isNotBlank() -> "SEARCH RESULTS ]"
-                                        uiState.destination == LibraryDestination.TRASH -> "TRASHED DOCUMENTS ]"
-                                        uiState.destination == LibraryDestination.FAVORITES -> "FAVORITE NOTEBOOKS ]"
-                                        uiState.filterTab == LibraryFilterTab.BOARDS -> "INFINITE BOARDS ]"
-                                        uiState.filterTab == LibraryFilterTab.DOCS -> "TEXT DOCUMENTS ]"
-                                        else -> "FEATURED NOTEBOOKS ]"
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp,
-                                    color = theme.text
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    VeloChromeButton(
-                                        text = "[ + ADD NOTEBOOK ]",
-                                        onClick = {
-                                            newDocInitialKind = DocumentKind.NOTEBOOK
-                                            showNewNotebookDialog = true
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
-                                    )
-                                    VeloChromeButton(
-                                        text = "[ IMPORT PDF ]",
-                                        onClick = { pdfImportLauncher.launch(arrayOf("application/pdf")) },
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
-                                    )
-                                }
+                            val sectionTitle = when {
+                                uiState.searchQuery.isNotBlank() -> "Matching Notes"
+                                uiState.destination == LibraryDestination.TRASH -> "Trash"
+                                uiState.destination == LibraryDestination.FAVORITES -> "Favorites"
+                                uiState.filterTab == LibraryFilterTab.BOARDS -> "Whiteboards"
+                                uiState.filterTab == LibraryFilterTab.DOCS -> "Text Documents"
+                                currentFolder != null -> currentFolder.name
+                                else -> "Notebooks"
                             }
+                            Text(
+                                text = sectionTitle,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = theme.text,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                         }
 
-                        // 4. Liquid-Glass Notebook Grid / Studio List View
+                        // Empty State OR Clean Single Liquid-Glass Grid / List
                         if (visibleNotebooks.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 EmptyLibraryView(
@@ -531,72 +473,26 @@ fun LibraryScreen(
                                 )
                             }
                         }
-
-                        // 5. Recent Notes Editorial Preview Cards + Footer Spec Strip
-                        if (uiState.destination != LibraryDestination.TRASH &&
-                            uiState.searchQuery.isBlank() &&
-                            recentHighlights.isNotEmpty()
-                        ) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = "RECENT NOTES & PREVIEWS ]",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.9.sp,
-                                        color = theme.text
-                                    )
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        items(recentHighlights, key = { "recent_${it.id}" }) { nb ->
-                                            VeloRecentNoteCard(
-                                                notebook = nb,
-                                                preview = uiState.recentPreviews[nb.id],
-                                                onClick = { viewModel.openNotebook(nb.id) }
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        Text(
-                                            text = "[ JETPACK INK · LIQUID GLASS WORKSPACE · ${theme.shortName} ]",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = 0.8.sp,
-                                            color = theme.mutedText
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
         }
 
         if (isWideTablet) {
-            workspaceBodyContent()
+            mainContent()
         } else {
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 drawerContent = {
                     ModalDrawerSheet(
-                        modifier = Modifier.width(276.dp),
+                        modifier = Modifier.width(268.dp),
                         drawerContainerColor = Color.Transparent
                     ) {
                         sidebarContent()
                     }
                 }
             ) {
-                workspaceBodyContent()
+                mainContent()
             }
         }
     }
@@ -693,19 +589,21 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun VeloTopChromeBar(
+private fun VeloCleanTopBar(
     isWideTablet: Boolean,
     uiState: SlateNoteUiState,
     activeSelection: Boolean,
-    totalNotes: Int,
-    totalPages: Int,
     showThemeMenu: Boolean,
+    showSortMenu: Boolean,
     showStudioMenu: Boolean,
     onOpenDrawer: () -> Unit,
-    onSelectTab: (LibraryFilterTab) -> Unit,
-    onOpenTrash: () -> Unit,
-    onNewNotebook: () -> Unit,
-    onQuickNote: () -> Unit,
+    onSearchChanged: (String) -> Unit,
+    onToggleStylusOnly: () -> Unit,
+    onToggleSortMenu: () -> Unit,
+    onDismissSortMenu: () -> Unit,
+    onSortChanged: (LibrarySortOrder) -> Unit,
+    onToggleGrid: () -> Unit,
+    onToggleSelectMode: () -> Unit,
     onToggleThemeMenu: () -> Unit,
     onDismissThemeMenu: () -> Unit,
     onSelectTheme: (String) -> Unit,
@@ -714,223 +612,68 @@ private fun VeloTopChromeBar(
     onImportPdf: () -> Unit,
     onNewFolder: () -> Unit,
     onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit,
-    onSearchChanged: (String) -> Unit,
-    onSortChanged: (LibrarySortOrder) -> Unit,
-    onToggleStylusOnly: () -> Unit,
-    onToggleGrid: () -> Unit,
-    onToggleSelectMode: () -> Unit
+    onImportBackup: () -> Unit
 ) {
     val theme = LocalVeloTheme.current
-    var sortMenuOpen by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(theme.headerBrush())
     ) {
-        // Row 1: Tab Strip & Brand Badge (MainWindow.xaml Grid Height=42)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(54.dp)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!isWideTablet) {
                 VeloChromeButton(
                     icon = Icons.Default.Menu,
                     onClick = onOpenDrawer,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp)
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(end = 6.dp)
-                )
-            }
-
-            // [ VELO ] / [ SLATE ] BrandBadge
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(theme.cardSurface)
-                    .border(1.dp, theme.border, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                VeloBrandLogoIcon(modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "[ SLATE ]",
-                    color = theme.text,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.5.sp
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            // Top Tab Pills with 2.5dp top vermilion accent bar (MainWindow TabsItemsControl)
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                LibraryFilterTab.entries.forEach { tab ->
-                    val selected = uiState.destination != LibraryDestination.TRASH && uiState.filterTab == tab
-                    VeloTabPill(
-                        label = tab.label,
-                        selected = selected,
-                        onClick = { onSelectTab(tab) }
+                ) {
+                    VeloBrandLogoIcon(modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "SLATE",
+                        color = theme.text,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        letterSpacing = 0.8.sp
                     )
                 }
-                VeloTabPill(
-                    label = "Trash",
-                    selected = uiState.destination == LibraryDestination.TRASH,
-                    onClick = onOpenTrash
-                )
             }
 
-            Spacer(Modifier.width(8.dp))
-
-            // Quick Top Action Cluster matching [ + ] [ ⚙ ] buttons
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                VeloChromeButton(
-                    text = "[ + NOTE ]",
-                    onClick = onQuickNote,
-                    accentHighlight = true
-                )
-                if (isWideTablet) {
-                    VeloChromeButton(
-                        text = "[ + BOOK ]",
-                        onClick = onNewNotebook
-                    )
-                }
-                Box {
-                    VeloChromeButton(
-                        icon = Icons.Default.Palette,
-                        text = if (isWideTablet) "[ ${theme.shortName} ]" else null,
-                        onClick = onToggleThemeMenu
-                    )
-                    DropdownMenu(expanded = showThemeMenu, onDismissRequest = onDismissThemeMenu) {
-                        VeloThemes.All.forEach { preset ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        preset.name,
-                                        fontWeight = if (preset.id == theme.id) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(Brush.linearGradient(listOf(preset.accentStart, preset.accentEnd)))
-                                            .border(1.dp, preset.highlight, CircleShape)
-                                    )
-                                },
-                                onClick = { onSelectTheme(preset.id) }
-                            )
-                        }
-                    }
-                }
-                Box {
-                    VeloChromeButton(
-                        icon = Icons.Default.Settings,
-                        text = if (isWideTablet) "[ ⚙ ]" else null,
-                        onClick = onToggleStudioMenu
-                    )
-                    DropdownMenu(expanded = showStudioMenu, onDismissRequest = onDismissStudioMenu) {
-                        DropdownMenuItem(
-                            text = { Text("New Notebook / Board / Doc") },
-                            leadingIcon = { Icon(Icons.Default.Add, null) },
-                            onClick = { onDismissStudioMenu(); onNewNotebook() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Import PDF Document") },
-                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) },
-                            onClick = onImportPdf
-                        )
-                        DropdownMenuItem(
-                            text = { Text("New Folder") },
-                            leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
-                            onClick = onNewFolder
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Backup Library (.zip)") },
-                            leadingIcon = { Icon(Icons.Default.Archive, null) },
-                            onClick = onExportBackup
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Restore Backup (.zip)") },
-                            leadingIcon = { Icon(Icons.Default.Unarchive, null) },
-                            onClick = onImportBackup
-                        )
-                    }
-                }
-            }
-        }
-
-        // Row 2: Omnibox Search + Shield/Telemetry Badges (MainWindow Omnibox row)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Crisp StudioOmnibox Frame (CornerRadius 2dp, Border 1dp)
+            // Single Clean Search Omnibox Pill
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .height(38.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .background(theme.omniboxBg)
-                    .border(1.dp, theme.border, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 4.dp),
+                    .border(1.dp, theme.border, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(theme.buttonBg)
-                            .border(1.dp, theme.border, RoundedCornerShape(2.dp))
-                            .clickable { sortMenuOpen = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${uiState.sortOrder.label.uppercase(Locale.US)} ▾",
-                            color = theme.text,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
-                        LibrarySortOrder.entries.forEach { order ->
-                            DropdownMenuItem(
-                                text = { Text(order.label) },
-                                onClick = { sortMenuOpen = false; onSortChanged(order) }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.width(8.dp))
                 Icon(Icons.Default.Search, contentDescription = null, tint = theme.mutedText, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (uiState.searchQuery.isEmpty()) {
                         Text(
-                            text = "Search notes, handwritten text, stickers or folders...",
+                            text = "Search notes, notebooks, or handwritten text...",
                             color = theme.mutedText,
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -939,66 +682,119 @@ private fun VeloTopChromeBar(
                         value = uiState.searchQuery,
                         onValueChange = onSearchChanged,
                         singleLine = true,
-                        textStyle = TextStyle(color = theme.text, fontSize = 12.5.sp),
+                        textStyle = TextStyle(color = theme.text, fontSize = 13.sp),
                         cursorBrush = SolidColor(theme.highlight),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-
                 if (uiState.searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchChanged("") }, modifier = Modifier.size(26.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Clear", tint = theme.mutedText, modifier = Modifier.size(14.dp))
                     }
                 }
 
-                // Emerald Shield Stylus Rejection Badge (mirrors AdBlockButton in MainWindow.xaml!)
+                // Quiet Emerald Stylus Lock Shield
                 val stylusOn = uiState.config.stylusOnlyMode
-                Box(
+                Text(
+                    text = if (stylusOn) "PEN SHIELD" else "TOUCH",
+                    color = if (stylusOn) Color(0xFF15803D) else theme.mutedText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
                     modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(RoundedCornerShape(3.dp))
                         .background(if (stylusOn) Color(0x1F1D9E4A) else theme.buttonBg)
-                        .border(1.dp, if (stylusOn) Color(0xFF1D9E4A) else theme.border, RoundedCornerShape(2.dp))
+                        .border(1.dp, if (stylusOn) Color(0xFF1D9E4A) else theme.border, RoundedCornerShape(3.dp))
                         .clickable(onClick = onToggleStylusOnly)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (stylusOn) "PEN SHIELD: ON" else "PEN + TOUCH",
-                        color = if (stylusOn) Color(0xFF15803D) else theme.mutedText,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                )
+            }
 
-                if (isWideTablet) {
-                    // Telemetry Pill (mirrors DnsEcoButton in MainWindow.xaml!)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(theme.buttonBg)
-                            .border(1.dp, theme.border, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "$totalNotes NOTES · $totalPages PG",
-                            color = theme.mutedText,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold
+            // Concise Right Icon Utility Cluster
+            Box {
+                VeloChromeButton(icon = Icons.AutoMirrored.Filled.Sort, onClick = onToggleSortMenu)
+                DropdownMenu(expanded = showSortMenu, onDismissRequest = onDismissSortMenu) {
+                    LibrarySortOrder.entries.forEach { order ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    order.label,
+                                    fontWeight = if (uiState.sortOrder == order) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = { onSortChanged(order) }
                         )
                     }
                 }
             }
 
             VeloChromeButton(
-                icon = Icons.Default.Checklist,
-                text = if (isWideTablet) (if (activeSelection) "[ DONE ]" else "[ SELECT ]") else null,
-                highlighted = activeSelection,
-                onClick = onToggleSelectMode
-            )
-            VeloChromeButton(
                 icon = if (uiState.isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
                 onClick = onToggleGrid
             )
+
+            VeloChromeButton(
+                icon = Icons.Default.Checklist,
+                highlighted = activeSelection,
+                onClick = onToggleSelectMode
+            )
+
+            Box {
+                VeloChromeButton(
+                    icon = Icons.Default.Palette,
+                    text = if (isWideTablet) theme.shortName else null,
+                    onClick = onToggleThemeMenu
+                )
+                DropdownMenu(expanded = showThemeMenu, onDismissRequest = onDismissThemeMenu) {
+                    VeloThemes.All.forEach { preset ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    preset.name,
+                                    fontWeight = if (preset.id == theme.id) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(preset.accentStart, preset.accentEnd)))
+                                        .border(1.dp, preset.highlight, CircleShape)
+                                )
+                            },
+                            onClick = { onSelectTheme(preset.id) }
+                        )
+                    }
+                }
+            }
+
+            Box {
+                VeloChromeButton(icon = Icons.Default.Settings, onClick = onToggleStudioMenu)
+                DropdownMenu(expanded = showStudioMenu, onDismissRequest = onDismissStudioMenu) {
+                    DropdownMenuItem(
+                        text = { Text("Import PDF") },
+                        leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) },
+                        onClick = onImportPdf
+                    )
+                    DropdownMenuItem(
+                        text = { Text("New Folder") },
+                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
+                        onClick = onNewFolder
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Backup Library (.zip)") },
+                        leadingIcon = { Icon(Icons.Default.Archive, null) },
+                        onClick = onExportBackup
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Restore Backup (.zip)") },
+                        leadingIcon = { Icon(Icons.Default.Unarchive, null) },
+                        onClick = onImportBackup
+                    )
+                }
+            }
         }
 
         HorizontalDivider(color = theme.border, thickness = 1.dp)
@@ -1006,54 +802,13 @@ private fun VeloTopChromeBar(
 }
 
 @Composable
-private fun VeloTabPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val theme = LocalVeloTheme.current
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-            .background(if (selected) theme.tabActive else theme.tabInactive)
-            .border(
-                width = 1.dp,
-                color = if (selected) theme.text else theme.border,
-                shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)
-            )
-            .clickable(onClick = onClick)
-    ) {
-        // 2.5dp top vermilion active bar (MainWindow TabActiveBar)
-        Box(
-            modifier = Modifier
-                .widthIn(min = 84.dp)
-                .height(2.5.dp)
-                .then(
-                    if (selected) Modifier.background(theme.accentGradientBrush())
-                    else Modifier.background(Color.Transparent)
-                )
-        )
-        Text(
-            text = label,
-            color = if (selected) theme.text else theme.mutedText,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun VeloEditorialSidebar(
+private fun VeloCleanSidebar(
     uiState: SlateNoteUiState,
     totalActiveCount: Int,
     onSelectDestination: (LibraryDestination) -> Unit,
     onSelectFilterTab: (LibraryFilterTab) -> Unit,
     onSelectFolder: (String?) -> Unit,
-    onNewFolder: () -> Unit,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
+    onNewFolder: () -> Unit
 ) {
     val theme = LocalVeloTheme.current
 
@@ -1063,84 +818,76 @@ private fun VeloEditorialSidebar(
                 .weight(1f)
                 .fillMaxHeight()
                 .background(theme.drawerBrush())
-                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .padding(horizontal = 14.dp, vertical = 18.dp)
         ) {
             Text(
-                text = "[ 01 / WORKSPACE ]",
-                color = theme.highlight,
+                text = "WORKSPACE",
+                color = theme.mutedText,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
+                letterSpacing = 0.8.sp,
+                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
             )
 
             val isRootAll = uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.currentFolderId == null
             VeloNavRadioItem(
-                label = "ALL DOCUMENTS",
+                label = "All Notes",
                 icon = Icons.Default.Description,
                 selected = isRootAll && uiState.filterTab == LibraryFilterTab.ALL,
                 trailingBadge = "$totalActiveCount",
                 onClick = { onSelectFilterTab(LibraryFilterTab.ALL) }
             )
             VeloNavRadioItem(
-                label = "NOTEBOOKS",
-                icon = Icons.Default.AutoStories,
-                selected = isRootAll && uiState.filterTab == LibraryFilterTab.RECENT,
-                onClick = { onSelectFilterTab(LibraryFilterTab.RECENT) }
-            )
-            VeloNavRadioItem(
-                label = "FAVORITES",
+                label = "Favorites",
                 icon = Icons.Default.Star,
                 selected = uiState.destination == LibraryDestination.FAVORITES || uiState.filterTab == LibraryFilterTab.FAVORITES,
                 trailingBadge = "${uiState.library.notebooks.count { !it.trashed && it.starred }}",
                 onClick = { onSelectDestination(LibraryDestination.FAVORITES) }
             )
             VeloNavRadioItem(
-                label = "WHITEBOARDS",
+                label = "Boards",
                 icon = Icons.Default.Dashboard,
                 selected = isRootAll && uiState.filterTab == LibraryFilterTab.BOARDS,
                 onClick = { onSelectFilterTab(LibraryFilterTab.BOARDS) }
             )
             VeloNavRadioItem(
-                label = "TEXT DOCS",
+                label = "Text Docs",
                 icon = Icons.AutoMirrored.Filled.Article,
                 selected = isRootAll && uiState.filterTab == LibraryFilterTab.DOCS,
                 onClick = { onSelectFilterTab(LibraryFilterTab.DOCS) }
             )
             VeloNavRadioItem(
-                label = "TRASH",
+                label = "Trash",
                 icon = Icons.Default.Delete,
                 selected = uiState.destination == LibraryDestination.TRASH,
-                trailingBadge = "${uiState.library.notebooks.count { it.trashed }}",
+                trailingBadge = uiState.library.notebooks.count { it.trashed }.takeIf { it > 0 }?.toString(),
                 onClick = { onSelectDestination(LibraryDestination.TRASH) }
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(18.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "[ 02 / FOLDERS ]",
-                    color = theme.highlight,
+                    text = "FOLDERS",
+                    color = theme.mutedText,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp
+                    letterSpacing = 0.8.sp
                 )
-                VeloChromeButton(
-                    text = "[ + ]",
-                    onClick = onNewFolder,
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                )
+                IconButton(onClick = onNewFolder, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = "New Folder", tint = theme.highlight, modifier = Modifier.size(16.dp))
+                }
             }
 
             Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 uiState.library.folders.sortedBy { it.name.lowercase() }.forEach { folder ->
                     val folderCount = uiState.library.notebooks.count { !it.trashed && it.folderId == folder.id }
                     VeloNavRadioItem(
-                        label = folder.name.uppercase(Locale.US),
+                        label = folder.name,
                         icon = Icons.Default.Folder,
                         selected = uiState.destination == LibraryDestination.ALL_DOCUMENTS && uiState.currentFolderId == folder.id,
                         leadingDotColor = Color(folder.colorArgb),
@@ -1150,59 +897,30 @@ private fun VeloEditorialSidebar(
                 }
             }
 
-            // Bottom Studio Storage Card
+            Spacer(Modifier.height(10.dp))
+
+            // Quiet minimal offline storage bar at the bottom of rail
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(theme.cardSurface)
-                    .border(1.dp, theme.border, RoundedCornerShape(3.dp))
-                    .padding(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "[ STORAGE ]",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = theme.highlight
-                    )
-                    Text(
-                        text = formatStorageMb(uiState.storageUsedBytes),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = theme.mutedText
-                    )
-                }
+                Text(
+                    text = "$totalActiveCount note${if (totalActiveCount == 1) "" else "s"} · ${formatStorageMb(uiState.storageUsedBytes)}",
+                    fontSize = 11.sp,
+                    color = theme.mutedText
+                )
                 val progress = (uiState.storageUsedBytes.toFloat() / (50f * 1024f * 1024f)).coerceIn(0.08f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .background(theme.buttonBg)
+                        .height(3.dp)
+                        .background(theme.border.copy(alpha = 0.45f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .fillMaxHeight()
                             .background(theme.accentGradientBrush())
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VeloChromeButton(
-                        text = "BACKUP",
-                        onClick = onExportBackup,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 5.dp)
-                    )
-                    VeloChromeButton(
-                        text = "RESTORE",
-                        onClick = onImportBackup,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 5.dp)
                     )
                 }
             }
@@ -1213,120 +931,64 @@ private fun VeloEditorialSidebar(
 }
 
 @Composable
-private fun VeloEditorialHeroSection(
-    uiState: SlateNoteUiState,
-    onNewNotebook: () -> Unit,
+private fun VeloCalmHeroRow(
+    totalNotebooks: Int,
+    totalPages: Int,
+    onNewDocument: () -> Unit,
     onQuickNote: () -> Unit,
-    onNewWhiteboard: () -> Unit,
-    onNewTextDoc: () -> Unit,
     onImportPdf: () -> Unit
 ) {
     val theme = LocalVeloTheme.current
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom
     ) {
-        // Telemetry Top Bar inside Start Stage (StartPageGenerator.cs .top-bar)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VeloBrandLogoIcon(modifier = Modifier.size(16.dp))
-                Text(
-                    text = "[ SLATE STUDIO ]",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = theme.text
-                )
-            }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "[ ENGINE: JETPACK INK · ${if (uiState.config.stylusOnlyMode) "STYLUS LOCKED" else "HYBRID TOUCH"} ]",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
-                color = theme.mutedText
+                text = "SLATENOTE",
+                style = TextStyle(
+                    brush = theme.wordmarkBrush(),
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.SansSerif,
+                    letterSpacing = (-1.8).sp
+                ),
+                maxLines = 1
             )
             Text(
-                text = "[ PRESSURE: ${uiState.config.pressureSensitivity.label.uppercase(Locale.US)} ]",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
-                color = theme.text
+                text = "$totalNotebooks Notebook${if (totalNotebooks == 1) "" else "s"} · $totalPages Page${if (totalPages == 1) "" else "s"}",
+                fontSize = 13.sp,
+                color = theme.mutedText
             )
         }
 
-        // Giant Condensed Gradient Wordmark (StartPageGenerator .wordmark!)
-        Text(
-            text = "SLATENOTE",
-            style = TextStyle(
-                brush = theme.wordmarkBrush(),
-                fontSize = 54.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.SansSerif,
-                letterSpacing = (-2.2).sp
-            ),
-            maxLines = 1
-        )
-
-        // Right-Aligned Editorial Blurb + Architectural Action Strip (.mid-row!)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "A lightweight tablet studio engineered for Moto Pad 70 Pro & Moto Pen Pro. Hardware-predicted ink, continuous page flow, subject stickers, and offline PDF annotations.",
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = theme.text.copy(alpha = 0.86f)
-                )
-
-                // Sharp 1.5dp Architectural Bar with Primary Gradient CTA
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(theme.omniboxBg.copy(alpha = 0.78f))
-                        .border(1.5.dp, if (theme.isDark) theme.border else Color(0xFF181818), RoundedCornerShape(3.dp)),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        VeloChromeButton(text = "QUICK NOTE", icon = Icons.Default.Bolt, onClick = onQuickNote)
-                        VeloChromeButton(text = "BOARD", icon = Icons.Default.Dashboard, onClick = onNewWhiteboard)
-                        VeloChromeButton(text = "TEXT DOC", icon = Icons.AutoMirrored.Filled.Article, onClick = onNewTextDoc)
-                        VeloChromeButton(text = "PDF", icon = Icons.Default.PictureAsPdf, onClick = onImportPdf)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .background(theme.accentGradientBrush())
-                            .clickable(onClick = onNewNotebook)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "[ + CREATE -> ]",
-                            color = Color(0xFFF4F3EE),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp
-                        )
-                    }
-                }
-            }
+            VeloChromeButton(
+                text = "Quick Note",
+                icon = Icons.Default.Bolt,
+                onClick = onQuickNote,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+            )
+            VeloChromeButton(
+                text = "Import PDF",
+                icon = Icons.Default.PictureAsPdf,
+                onClick = onImportPdf,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+            )
+            VeloChromeButton(
+                text = "New",
+                icon = Icons.Default.Add,
+                accentHighlight = true,
+                onClick = onNewDocument,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+            )
         }
     }
 }
@@ -1348,9 +1010,9 @@ private fun VeloContextActionBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(theme.cardSurface)
-            .border(1.dp, theme.border, RoundedCornerShape(3.dp))
+            .border(1.dp, theme.border, RoundedCornerShape(4.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1365,16 +1027,16 @@ private fun VeloContextActionBar(
             }
             Column {
                 val heading = when {
-                    activeSelection -> "${uiState.selectedLibraryNotebookIds.size} SELECTED"
-                    uiState.destination == LibraryDestination.TRASH -> "TRASH"
-                    uiState.searchQuery.isNotBlank() -> "SEARCH: \"${uiState.searchQuery.uppercase(Locale.US)}\""
-                    currentFolder != null -> currentFolder.name.uppercase(Locale.US)
-                    else -> "WORKSPACE"
+                    activeSelection -> "${uiState.selectedLibraryNotebookIds.size} Selected"
+                    uiState.destination == LibraryDestination.TRASH -> "Trash"
+                    uiState.searchQuery.isNotBlank() -> "Results for \"${uiState.searchQuery}\""
+                    currentFolder != null -> currentFolder.name
+                    else -> "Workspace"
                 }
                 Text(text = heading, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = theme.text)
                 Text(
-                    text = "$resultCount document${if (resultCount == 1) "" else "s"}",
-                    fontSize = 11.sp,
+                    text = "$resultCount item${if (resultCount == 1) "" else "s"}",
+                    fontSize = 11.5.sp,
                     color = theme.mutedText
                 )
             }
@@ -1385,16 +1047,16 @@ private fun VeloContextActionBar(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (uiState.destination != LibraryDestination.TRASH) {
                     if (hasSel) {
-                        VeloChromeButton(text = "[ MOVE ]", icon = Icons.AutoMirrored.Filled.DriveFileMove, onClick = onBatchMove)
-                        VeloChromeButton(text = "[ TRASH ]", icon = Icons.Default.Delete, onClick = onBatchTrash)
+                        VeloChromeButton(text = "Move", icon = Icons.AutoMirrored.Filled.DriveFileMove, onClick = onBatchMove)
+                        VeloChromeButton(text = "Trash", icon = Icons.Default.Delete, onClick = onBatchTrash)
                     }
                 } else if (hasSel) {
-                    VeloChromeButton(text = "[ DELETE FOREVER ]", icon = Icons.Default.DeleteForever, onClick = onBatchDeleteForever)
+                    VeloChromeButton(text = "Delete", icon = Icons.Default.DeleteForever, onClick = onBatchDeleteForever)
                 }
-                VeloChromeButton(text = "[ DONE ]", accentHighlight = true, onClick = onDoneSelect)
+                VeloChromeButton(text = "Done", accentHighlight = true, onClick = onDoneSelect)
             }
         } else if (uiState.destination == LibraryDestination.TRASH) {
-            VeloChromeButton(text = "[ EMPTY TRASH ]", icon = Icons.Default.DeleteForever, onClick = onEmptyTrash)
+            VeloChromeButton(text = "Empty Trash", icon = Icons.Default.DeleteForever, onClick = onEmptyTrash)
         }
     }
 }
@@ -1412,29 +1074,27 @@ private fun VeloFolderCard(
 
     Row(
         modifier = Modifier
-            .width(204.dp)
-            .clip(RoundedCornerShape(3.dp))
+            .width(194.dp)
+            .clip(RoundedCornerShape(4.dp))
             .background(theme.cardSurface)
-            .border(1.dp, theme.border, RoundedCornerShape(3.dp))
+            .border(1.dp, theme.border, RoundedCornerShape(4.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(12.dp)
+                .size(11.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(Color(folder.colorArgb))
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(folder.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(folder.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "$notebookCount ITEM${if (notebookCount == 1) "" else "S"}",
+                "$notebookCount item${if (notebookCount == 1) "" else "s"}",
                 color = theme.mutedText,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.5.sp
+                fontSize = 11.sp
             )
         }
         Box {
@@ -1453,9 +1113,9 @@ private fun VeloFolderCard(
 }
 
 /**
- * Port of VeloBrowser's `.tile` Liquid Glass Card (StartPageGenerator.cs):
- * saturated translucent gradient glass fill, orb refraction glow, specular 125deg
- * top-left shine, uppercase kicker tag, dark frosted micro-action pills, and crisp bottom title/meta.
+ * Calm, spacious Liquid Glass Tile matching VeloBrowser's `.tile` design:
+ * clean translucent tinted glass card, orb refraction, diagonal glass sheen,
+ * crisp upper-left kicker, transparent micro actions, and clean bottom title.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1483,33 +1143,32 @@ private fun VeloNotebookGlassTileCard(
         selected = isSelected,
         modifier = Modifier
             .fillMaxWidth()
-            .height(166.dp)
+            .height(168.dp)
             .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Row: Kicker badge + Frosted Micro Controls (.tile-top)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val kicker = when {
-                    notebook.isPdfBacked -> "PDF DOCUMENT"
-                    notebook.documentKind == DocumentKind.WHITEBOARD -> "WHITEBOARD"
-                    notebook.documentKind == DocumentKind.TEXT_DOCUMENT -> "TEXT DOC"
+                    notebook.isPdfBacked -> "PDF"
+                    notebook.documentKind == DocumentKind.WHITEBOARD -> "BOARD"
+                    notebook.documentKind == DocumentKind.TEXT_DOCUMENT -> "DOC"
                     else -> notebook.defaultTemplate.label.uppercase(Locale.US)
                 }
                 Text(
                     text = kicker,
-                    color = Color.White.copy(alpha = 0.94f),
+                    color = Color.White.copy(alpha = 0.88f),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 0.9.sp
                 )
 
                 if (selectionMode) {
@@ -1520,38 +1179,24 @@ private fun VeloNotebookGlassTileCard(
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!isTrash) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0x73111111))
-                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                    .clickable(onClick = onToggleStar)
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = if (notebook.starred) "★" else "☆",
-                                    color = if (notebook.starred) Color(0xFFFDE047) else Color.White,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                            IconButton(onClick = onToggleStar, modifier = Modifier.size(26.dp)) {
+                                Icon(
+                                    imageVector = if (notebook.starred) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = "Favorite",
+                                    tint = if (notebook.starred) Color(0xFFFDE047) else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                         Box {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0x73111111))
-                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                    .clickable { menuOpen = true }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "•••",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(26.dp)) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "Options",
+                                    tint = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             NotebookContextMenu(
@@ -1571,7 +1216,6 @@ private fun VeloNotebookGlassTileCard(
                 }
             }
 
-            // Bottom Block: Crisp Bold Title + Meta (.tile-bottom)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = notebook.title,
@@ -1583,14 +1227,14 @@ private fun VeloNotebookGlassTileCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 val meta = when {
-                    notebook.documentKind == DocumentKind.WHITEBOARD -> "∞ Canvas · ${formatShortDate(notebook.updatedAt)}"
-                    notebook.documentKind == DocumentKind.TEXT_DOCUMENT -> "Structured Doc · ${formatShortDate(notebook.updatedAt)}"
-                    else -> "${notebook.pageIds.size} pg · ${notebook.pageFlowMode.label} · ${formatShortDate(notebook.updatedAt)}"
+                    notebook.documentKind == DocumentKind.WHITEBOARD -> "Infinite Board · ${formatShortDate(notebook.updatedAt)}"
+                    notebook.documentKind == DocumentKind.TEXT_DOCUMENT -> "Text Document · ${formatShortDate(notebook.updatedAt)}"
+                    else -> "${notebook.pageIds.size} pg · ${formatShortDate(notebook.updatedAt)}"
                 }
                 Text(
                     text = meta,
-                    color = Color.White.copy(alpha = 0.84f),
-                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1621,9 +1265,9 @@ private fun NotebookListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(if (isSelected) theme.tabActive else theme.cardSurface)
-            .border(1.dp, if (isSelected) theme.highlight else theme.border, RoundedCornerShape(3.dp))
+            .border(1.dp, if (isSelected) theme.highlight else theme.border, RoundedCornerShape(4.dp))
             .clickable(onClick = onOpen)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1722,10 +1366,6 @@ private fun NotebookContextMenu(
     }
 }
 
-/**
- * Used in NewNotebookDialog live preview and compact ListView cover thumbnails,
- * rendering VeloBrowser liquid-glass sheen + crisp spine detail.
- */
 @Composable
 fun NotebookCoverArtwork(
     title: String,
@@ -1773,132 +1413,6 @@ fun NotebookCoverArtwork(
 }
 
 @Composable
-private fun VeloRecentNoteCard(
-    notebook: NotebookSummary,
-    preview: RecentNotePreview?,
-    onClick: () -> Unit
-) {
-    val theme = LocalVeloTheme.current
-    Column(
-        modifier = Modifier
-            .width(316.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(theme.cardSurface)
-            .border(1.dp, theme.border, RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
-    ) {
-        // Signature top vermilion bar when starred
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .then(
-                    if (notebook.starred) Modifier.background(theme.accentGradientBrush())
-                    else Modifier.background(theme.border.copy(alpha = 0.3f))
-                )
-        )
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = notebook.title,
-                    color = theme.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = formatShortDate(notebook.updatedAt).uppercase(Locale.US),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = theme.mutedText
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                val flowBadge = when {
-                    notebook.isPdfBacked -> "[ PDF ]"
-                    notebook.documentKind == DocumentKind.WHITEBOARD -> "[ BOARD ]"
-                    notebook.documentKind == DocumentKind.TEXT_DOCUMENT -> "[ DOC ]"
-                    else -> "[ ${notebook.pageFlowMode.label.uppercase(Locale.US)} ]"
-                }
-                val tplBadge = "[ ${notebook.defaultTemplate.label.uppercase(Locale.US)} ]"
-                listOf(flowBadge, tplBadge).forEach { badge ->
-                    Text(
-                        text = badge,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = theme.highlight,
-                        modifier = Modifier
-                            .background(theme.buttonBg, RoundedCornerShape(2.dp))
-                            .border(1.dp, theme.border, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val lines = preview?.snippetLines?.takeIf { it.isNotEmpty() } ?: listOf(
-                    "${notebook.pageIds.size} page${if (notebook.pageIds.size == 1) "" else "s"}",
-                    "${notebook.defaultTemplate.label} paper"
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    lines.take(3).forEach { line ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(modifier = Modifier.size(4.dp).background(theme.highlight))
-                            Text(
-                                text = line,
-                                fontSize = 11.5.sp,
-                                color = theme.mutedText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Wireframe miniature page sketch card
-                Box(
-                    modifier = Modifier
-                        .size(width = 78.dp, height = 56.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (preview?.isDarkPaper == true) Color(0xFF1B1F27) else theme.omniboxBg)
-                        .border(1.dp, theme.border, RoundedCornerShape(3.dp))
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        if ((preview?.strokeCount ?: 0) > 0) {
-                            val path = Path().apply {
-                                moveTo(0f, h * 0.35f)
-                                cubicTo(w * 0.3f, 0f, w * 0.55f, h * 0.7f, w * 0.9f, h * 0.25f)
-                            }
-                            drawPath(path, theme.highlight, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        }
-                        for (i in 1..3) {
-                            val y = h * (0.24f + i * 0.22f)
-                            drawLine(theme.border, Offset(0f, y), Offset(w * if (i == 3) 0.58f else 0.92f, y), 1.5f)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun EmptyLibraryView(
     destination: LibraryDestination,
     isSearching: Boolean,
@@ -1911,9 +1425,9 @@ private fun EmptyLibraryView(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(theme.omniboxBg.copy(alpha = 0.76f))
-            .border(1.5.dp, theme.border, RoundedCornerShape(14.dp))
-            .padding(28.dp),
+            .background(theme.omniboxBg.copy(alpha = 0.74f))
+            .border(1.dp, theme.border, RoundedCornerShape(14.dp))
+            .padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1921,27 +1435,26 @@ private fun EmptyLibraryView(
             imageVector = if (destination == LibraryDestination.TRASH) Icons.Default.Delete else Icons.Default.Description,
             contentDescription = null,
             tint = theme.mutedText,
-            modifier = Modifier.size(48.dp)
+            modifier = Modifier.size(46.dp)
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = when {
-                isSearching -> "[ NO MATCHING DOCUMENTS FOUND ]"
-                destination == LibraryDestination.FAVORITES -> "[ NO STARRED DOCUMENTS YET ]"
-                destination == LibraryDestination.TRASH -> "[ TRASH IS EMPTY ]"
-                else -> "[ + CREATE YOUR FIRST NOTEBOOK OR WHITEBOARD ]"
+                isSearching -> "No matching documents found"
+                destination == LibraryDestination.FAVORITES -> "No starred documents yet"
+                destination == LibraryDestination.TRASH -> "Trash is empty"
+                else -> "Create your first notebook or board"
             },
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
             color = theme.text
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         if (destination == LibraryDestination.ALL_DOCUMENTS && !isSearching) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VeloChromeButton(text = "[ + NEW NOTEBOOK ]", accentHighlight = true, onClick = onCreateNotebook)
-                VeloChromeButton(text = "[ WHITEBOARD ]", onClick = onCreateWhiteboard)
-                VeloChromeButton(text = "[ IMPORT PDF ]", onClick = onImportPdf)
+                VeloChromeButton(text = "New Notebook", accentHighlight = true, onClick = onCreateNotebook)
+                VeloChromeButton(text = "Whiteboard", onClick = onCreateWhiteboard)
+                VeloChromeButton(text = "Import PDF", onClick = onImportPdf)
             }
         }
     }
