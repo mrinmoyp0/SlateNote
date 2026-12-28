@@ -20,8 +20,8 @@ import kotlin.math.pow
 
 /**
  * Maps SlateNote pen presets onto Jetpack Ink's public [StockBrushes] and calibrates
- * Moto Pen Pro hardware pressure across StockBrushes.pressurePen()'s active modulation band
- * using pure public APIs, plus compact protobuf serialization via `androidx.ink.storage`.
+ * stylus pressure across StockBrushes.pressurePen()'s active modulation band
+ * using public APIs, plus compact protobuf serialization via `androidx.ink.storage`.
  */
 object BrushFactory {
 
@@ -35,8 +35,8 @@ object BrushFactory {
 
     /**
      * StockBrushes.pressurePen() modulates stroke thickness smoothly for normalized pressures in
-     * [0.80f..1.00f] (1.0x..1.5x). Remapping raw Moto Pen pressure [0..1] into [0.78f..1.00f]
-     * makes light-to-firm stylus strokes visibly responsive across the full tactile pressure range.
+     * [0.80f..1.00f] (1.0x..1.5x). Remapping raw stylus pressure [0..1] into [0.78f..1.00f]
+     * makes light-to-firm strokes visibly responsive across the full pressure range.
      */
     fun pressureCurveSpec(sensitivity: PressureSensitivity): PressureCurveSpec = when (sensitivity) {
         PressureSensitivity.SOFT -> PressureCurveSpec(gamma = 0.65f, minMappedPressure = 0.80f, maxMappedPressure = 1.00f)

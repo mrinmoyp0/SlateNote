@@ -1,7 +1,7 @@
 package com.slatenote.app.ink
 
 /**
- * Unified Moto Pen / Android Stylus side-button gesture detector with debouncing across
+ * Android stylus side-button gesture detector with debouncing across
  * KeyEvent (KEYCODE_STYLUS_BUTTON_*) and MotionEvent (ACTION_BUTTON_PRESS / buttonState),
  * supporting Single Click, Double Click, and Press-and-Hold.
  */

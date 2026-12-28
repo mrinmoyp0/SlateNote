@@ -45,7 +45,7 @@ class NoteRepositoryTest {
         assertThat(seeded.notebooks).hasSize(1)
         assertThat(seeded.folders).hasSize(1)
         val welcome = seeded.notebooks.first()
-        assertThat(welcome.title).contains("Moto Pen")
+        assertThat(welcome.title).contains("SlateNote")
 
         val loaded = repo1.loadNotebook(welcome.id)
         assertThat(loaded).isNotNull()
@@ -151,7 +151,7 @@ class NoteRepositoryTest {
 
     @Test
     fun whiteboardTextDocLayersTapesStickersAndFolderColors_persistCleanly() = runTest {
-        val root = tempFolder.newFolder("repo_goodnotes_features")
+        val root = tempFolder.newFolder("repo_document_features")
         val repo = NoteRepository(root)
         repo.initialize()
 
@@ -196,7 +196,7 @@ class NoteRepositoryTest {
             loadedDoc.second.first().copy(
                 textBlocks = listOf(
                     TextDocBlock(type = TextBlockType.H1, text = "Sprint Review"),
-                    TextDocBlock(type = TextBlockType.CHECKLIST, text = "Ship Moto Pen update", checked = true)
+                    TextDocBlock(type = TextBlockType.CHECKLIST, text = "Ship stylus update", checked = true)
                 )
             )
         )
@@ -229,7 +229,7 @@ class NoteRepositoryTest {
         assertThat(previews).containsKey(textDoc.id)
         val docPreview = previews[textDoc.id]!!
         assertThat(docPreview.snippetLines).contains("Sprint Review")
-        assertThat(docPreview.snippetLines).contains("Ship Moto Pen update")
+        assertThat(docPreview.snippetLines).contains("Ship stylus update")
 
         val wbPreview = previews[wb.id]!!
         assertThat(wbPreview.snippetLines).contains("Core Diagram")

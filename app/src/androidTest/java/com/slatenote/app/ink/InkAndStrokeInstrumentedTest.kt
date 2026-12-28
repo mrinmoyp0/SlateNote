@@ -16,7 +16,7 @@ import kotlin.math.PI
 
 /**
  * Instrumented test exercising Jetpack Ink's native JNI library (`androidx.ink`) on an Android
- * runtime (emulator or Moto Pad 70 Pro).
+ * runtime (emulator or physical device).
  */
 @RunWith(AndroidJUnit4::class)
 class InkAndStrokeInstrumentedTest {

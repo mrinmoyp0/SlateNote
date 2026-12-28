@@ -59,7 +59,7 @@ import java.util.UUID
 data class StylusTelemetry(
     val pressure: Float = 0f,
     val tiltDegrees: Float = 0f,
-    val lastButtonSignal: String = "Press Moto Pen side button to test",
+    val lastButtonSignal: String = "Press stylus side button to test",
     val eventCount: Int = 0
 )
 
@@ -870,7 +870,7 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Pen & Goodnotes Feature Config Updaters
+    // Pen and editor settings
     fun selectPenStyle(style: PenStyle) {
         viewModelScope.launch {
             repository.updateWorkspaceConfig { it.copy(activePenStyle = style) }

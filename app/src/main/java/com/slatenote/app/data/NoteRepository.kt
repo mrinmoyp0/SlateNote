@@ -687,7 +687,7 @@ class NoteRepository(
                     x = 240f,
                     y = 85f,
                     width = 920f,
-                    text = "Welcome to SlateNote for Moto Pad 70 Pro",
+                    text = "Welcome to SlateNote",
                     colorArgb = 0xFF0F172A,
                     fontSizeSp = 24f,
                     isBold = true
@@ -696,9 +696,9 @@ class NoteRepository(
                     x = 240f,
                     y = 220f,
                     width = 920f,
-                    text = "• Powered by Android's native Jetpack Ink low-latency engine + hardware motion prediction.\n" +
-                        "• Stylus-Only Palm Rejection is enabled by default: rest your palm and write freely with your Moto Pen Pro.\n" +
-                        "• Hold the Moto Pen side button to switch quickly to Eraser or Lasso Select.\n" +
+                    text = "• Low-latency handwriting powered by Android's Jetpack Ink engine and motion prediction.\n" +
+                        "• Stylus-only palm rejection is enabled by default so you can rest your palm while writing (or switch to touch drawing anytime).\n" +
+                        "• If your stylus has a side button, hold it to quickly switch to Eraser or Lasso Select.\n" +
                         "• Pinch with two fingers to zoom (0.4x – 5x) and drag with one finger to pan.\n" +
                         "• Import any PDF to annotate, add pages, or export your notebook back to PDF.",
                     colorArgb = 0xFF334155,
@@ -731,7 +731,7 @@ class NoteRepository(
         val folder = FolderItem(name = "Study & Lectures", colorArgb = 0xFF0EA5E9)
         val welcomeNotebook = NotebookSummary(
             id = nbId,
-            title = "Moto Pen Quick Guide",
+            title = "SlateNote Quick Guide",
             folderId = null,
             coverStyle = CoverStyle.MIDNIGHT_SLATE,
             defaultTemplate = PaperTemplate.RULED,

@@ -145,7 +145,7 @@ enum class PageSizePreset(
     A4_PORTRAIT(1240f, 1754f, "A4 Portrait"),
     A4_LANDSCAPE(1754f, 1240f, "A4 Landscape"),
     US_LETTER(1275f, 1650f, "US Letter"),
-    TABLET_WIDE(1800f, 1125f, "16:10 Moto Pad")
+    TABLET_WIDE(1800f, 1125f, "16:10 Widescreen")
 }
 
 @Serializable

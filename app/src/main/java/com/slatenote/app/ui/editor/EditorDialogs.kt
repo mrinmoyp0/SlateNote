@@ -459,7 +459,7 @@ fun PageAppearanceDialog(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun MotoPenSettingsDialog(
+fun StylusSettingsDialog(
     uiState: SlateNoteUiState,
     viewModel: SlateNoteViewModel,
     onOpenToolbarCustomizer: () -> Unit,
@@ -471,7 +471,7 @@ fun MotoPenSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Moto Pen Pro & Gesture Studio") },
+        title = { Text("Stylus & Gesture Settings") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -521,7 +521,7 @@ fun MotoPenSettingsDialog(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Default.TouchApp, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                Text("Press Moto Pen tip here to test live pressure", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Press stylus tip here to test live pressure", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Text(
@@ -544,7 +544,7 @@ fun MotoPenSettingsDialog(
                 }
 
                 HorizontalDivider()
-                Text("Moto Pen Side Button Gestures", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Stylus Side Button Gestures", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 
                 StylusGestureActionDropdown(
                     label = "Single Click",
@@ -565,7 +565,7 @@ fun MotoPenSettingsDialog(
                     onSelected = { viewModel.setStylusButtonAction(it) }
                 )
                 Text(
-                    "Note: SlateNote consumes all app-level stylus KeyEvents & MotionEvents. If Motorola's OS Air Menu intercepts clicks globally before reaching apps, disable stylus shortcuts in Android Tablet Settings -> Stylus.",
+                    "Note: SlateNote handles stylus button events inside the app. If your device's system stylus menu intercepts clicks before they reach apps, disable system stylus shortcuts in Android Settings.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -574,7 +574,7 @@ fun MotoPenSettingsDialog(
 
                 SettingsToggleRow(
                     title = "Stylus-Only Drawing (Palm Rejection)",
-                    subtitle = "Fingers scroll/zoom cleanly; stray palm rests are ignored while Moto Pen hovers or writes.",
+                    subtitle = "Fingers scroll and zoom cleanly; palm touches are ignored while a stylus hovers or writes.",
                     checked = cfg.stylusOnlyMode,
                     onCheckedChange = { viewModel.toggleStylusOnlyMode() }
                 )
@@ -616,7 +616,7 @@ fun MotoPenSettingsDialog(
                 )
                 SettingsToggleRow(
                     title = "Show Pen Hover Ring",
-                    subtitle = "Preview nib & eraser circle while hovering Moto Pen.",
+                    subtitle = "Preview the nib and eraser circle while hovering a stylus.",
                     checked = cfg.showHoverCursor,
                     onCheckedChange = { viewModel.setShowHoverCursor(it) }
                 )

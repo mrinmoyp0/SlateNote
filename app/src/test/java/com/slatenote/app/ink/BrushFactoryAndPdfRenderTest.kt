@@ -51,7 +51,7 @@ class BrushFactoryAndPdfRenderTest {
                 x = 20f,
                 y = 20f,
                 width = 300f,
-                text = "Line 1: Moto Pen Pro\nLine 2: Low Latency",
+                text = "Line 1: Stylus Ink\nLine 2: Low Latency",
                 colorArgb = 0xFF0F172A,
                 fontSizeSp = 18f,
                 isBold = true

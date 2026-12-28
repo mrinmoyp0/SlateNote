@@ -88,9 +88,8 @@ import com.slatenote.app.ui.theme.headerBrush
 import kotlinx.coroutines.launch
 
 /**
- * Goodnotes-style block-based Text Document editor with Android native Stylus Handwriting
- * support, checklists, headings, callouts, code blocks, inline images, math evaluation, and
- * PDF/Markdown export.
+ * Block-based text document editor with Android stylus handwriting support, checklists, headings,
+ * callouts, code blocks, inline images, math evaluation, and PDF/Markdown export.
  */
 @Composable
 fun TextDocumentScreen(
@@ -148,7 +147,7 @@ fun TextDocumentScreen(
 
     val theme = LocalVeloTheme.current
     Column(modifier = Modifier.fillMaxSize()) {
-        // VeloBrowser Architectural Top Chrome Header
+        // Top header bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -171,7 +170,7 @@ fun TextDocumentScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(notebook.title, style = MaterialTheme.typography.titleMedium, color = theme.text)
                     Text(
-                        "[ TEXT DOC · ${blocks.size} BLOCKS · MOTO PEN READY ]",
+                        "[ TEXT DOC · ${blocks.size} BLOCKS · STYLUS READY ]",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.5.sp,
@@ -428,7 +427,7 @@ fun TextDocumentScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     if (block.text.isEmpty() && block.imageFileName == null) {
                                         Text(
-                                            text = if (block.type == TextBlockType.H1) "Title..." else "Type or handwrite with Moto Pen...",
+                                            text = if (block.type == TextBlockType.H1) "Title..." else "Type or handwrite here...",
                                             style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
                                         )
                                     }

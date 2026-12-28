@@ -1079,7 +1079,7 @@ fun EditorScreen(
                                 )
                                 if (!isHl) {
                                     Text(
-                                        text = "Moto Pen Pressure: ${uiState.config.pressureSensitivity.label}",
+                                        text = "Stylus Pressure: ${uiState.config.pressureSensitivity.label}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = theme.highlight
                                     )
@@ -1573,7 +1573,7 @@ fun EditorScreen(
         Dialog(onDismissRequest = { showQuickToolPalette = false }) {
             Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 6.dp) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Moto Pen Quick Palette", style = MaterialTheme.typography.titleMedium)
+                    Text("Stylus Quick Palette", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(EditorTool.PEN, EditorTool.HIGHLIGHTER, EditorTool.ERASER, EditorTool.LASSO).forEach { tool ->
                             FilterChip(
@@ -1703,7 +1703,7 @@ fun EditorScreen(
     }
 
     if (showPenSettingsDialog) {
-        MotoPenSettingsDialog(
+        StylusSettingsDialog(
             uiState = uiState,
             viewModel = viewModel,
             onOpenToolbarCustomizer = { showPenSettingsDialog = false; showToolbarCustomizer = true },

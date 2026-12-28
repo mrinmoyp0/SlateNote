@@ -21,7 +21,7 @@ data class RecognizedShape(
 )
 
 /**
- * Pure geometric recognizers for Goodnotes-style Draw-and-Hold shape snapping,
+ * Pure geometric recognizers for Draw-and-Hold shape snapping,
  * Scribble-to-Erase gesture detection, Circle-to-Lasso detection, and Ruler edge snapping.
  */
 object ShapeAndGestureRecognizer {

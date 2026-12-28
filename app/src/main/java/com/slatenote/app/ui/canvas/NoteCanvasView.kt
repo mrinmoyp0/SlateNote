@@ -87,13 +87,13 @@ data class WhiteboardMinimapState(
 )
 
 /**
- * Low-latency, 144Hz tablet canvas powered by Jetpack Ink [InProgressStrokesView] +
+ * Low-latency Android drawing canvas powered by Jetpack Ink [InProgressStrokesView] +
  * [MotionEventPredictor], supporting:
  * - Continuous vertical scrolling & Book-style single-page modes
- * - Strict page-border wet & dry ink clipping (Liang-Barsky + SurfaceView maskPath + Canvas clipRect)
- * - Calibrated Moto Pen Pro analog pressure curves + hover tilt/pressure telemetry
- * - Moto Pen side-button Activity/View interception with Single Click, Double Click, and Hold gestures
- * - Strict palm rejection & Zoom Aspect Lock
+ * - Page-border wet & dry ink clipping (Liang-Barsky + SurfaceView maskPath + Canvas clipRect)
+ * - Calibrated stylus pressure curves + hover tilt/pressure telemetry
+ * - Stylus side-button Activity/View interception with Single Click, Double Click, and Hold gestures
+ * - Palm rejection & Zoom Aspect Lock
  * - Draw & Hold shape snapping, Scribble-to-Erase, Circle-to-Lasso, Layers, Ruler, Tape, Stickers, Laser
  */
 @SuppressLint("ViewConstructor")
@@ -426,7 +426,7 @@ class NoteCanvasView(
     }
 
     override fun performContextClick(): Boolean {
-        // Prevent Android/OEM secondary context-click popup when Moto Pen side button is pressed
+        // Prevent Android/OEM secondary context-click popup when stylus side button is pressed
         return true
     }
 
@@ -1300,7 +1300,7 @@ class NoteCanvasView(
         inProgressStrokesView.maskPath = if (path.isEmpty) null else path
     }
 
-    // ---- Moto Pen Side Button Hardware Event Handling (Activity & View channels) ----
+    // ---- Stylus Side Button Hardware Event Handling (Activity & View channels) ----
 
     fun handleActivityKeyEvent(event: KeyEvent): Boolean {
         if (!isStylusSideButtonKeyCode(event.keyCode)) return false
@@ -1369,7 +1369,7 @@ class NoteCanvasView(
             }
         }
 
-        // Fallback edge detection via buttonState bitmask (some Lenovo/Moto USI drivers only toggle buttonState during hover/move)
+        // Fallback edge detection via buttonState bitmask (some USI/OEM stylus drivers only toggle buttonState during hover/move)
         val btnPressed = (event.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0
         if (btnPressed && !stylusButtonTracker.isButtonDown()) {
             lastButtonSignalLabel = "Barrel State"
