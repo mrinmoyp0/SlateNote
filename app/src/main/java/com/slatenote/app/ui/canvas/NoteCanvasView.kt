@@ -426,7 +426,7 @@ class NoteCanvasView(
     }
 
     override fun performContextClick(): Boolean {
-        // Prevent Android/OEM secondary context-click popup when stylus side button is pressed
+        // Prevent Android secondary context-click popup when stylus side button is pressed
         return true
     }
 
@@ -1369,7 +1369,7 @@ class NoteCanvasView(
             }
         }
 
-        // Fallback edge detection via buttonState bitmask (some USI/OEM stylus drivers only toggle buttonState during hover/move)
+        // Fallback edge detection via buttonState bitmask (some USI/stylus drivers only toggle buttonState during hover/move)
         val btnPressed = (event.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0
         if (btnPressed && !stylusButtonTracker.isButtonDown()) {
             lastButtonSignalLabel = "Barrel State"
@@ -1975,13 +1975,20 @@ class NoteCanvasView(
                 val slot = interactionSlot
                 if (pointerId == activeInkPointerId) {
                     val strokeId = activeInProgressStrokeId
-                    if (strokeId != null && slot != null &&
+                    val scribbleHits = if (
+                        strokeId != null &&
+                        slot != null &&
                         workspaceConfig.scribbleToErase &&
                         ShapeAndGestureRecognizer.isScribbleEraseGesture(activeInkPointsPage)
                     ) {
+                        findStrokesUnderScribble(slot, activeInkPointsPage)
+                    } else {
+                        emptyList()
+                    }
+                    if (strokeId != null && slot != null && scribbleHits.isNotEmpty()) {
                         inProgressStrokesView.cancelStroke(strokeId)
                         inProgressStrokeSlots.remove(strokeId)
-                        eraseStrokesUnderScribble(slot, activeInkPointsPage)
+                        eraseStrokesUnderScribble(slot, scribbleHits)
                     } else if (strokeId != null && slot != null) {
                         val upIdx = ev.actionIndex
                         val upInput = buildStrokeInputFromMotionSample(
@@ -2066,7 +2073,7 @@ class NoteCanvasView(
 
     private fun rescheduleHoldTimer() {
         uiHandler.removeCallbacks(holdToSnapRunnable)
-        if (workspaceConfig.drawAndHoldShapes || workspaceConfig.scribbleToErase || workspaceConfig.circleToLasso) {
+        if (workspaceConfig.drawAndHoldShapes || workspaceConfig.circleToLasso) {
             uiHandler.postDelayed(holdToSnapRunnable, 460L)
         }
     }
@@ -2075,18 +2082,6 @@ class NoteCanvasView(
         if (gestureMode != GestureMode.INK || activeInkPointsPage.size < 6) return
         val strokeId = activeInProgressStrokeId ?: return
         val slot = interactionSlot ?: return
-
-        if (workspaceConfig.scribbleToErase && ShapeAndGestureRecognizer.isScribbleEraseGesture(activeInkPointsPage)) {
-            runCatching { inProgressStrokesView.cancelStroke(strokeId) }
-            inProgressStrokeSlots.remove(strokeId)
-            eraseStrokesUnderScribble(slot, activeInkPointsPage)
-            activeInkPointerId = MotionEvent.INVALID_POINTER_ID
-            activeInProgressStrokeId = null
-            activeInkPointsPage.clear()
-            gestureMode = GestureMode.NONE
-            dryPageView.invalidate()
-            return
-        }
 
         if (workspaceConfig.circleToLasso && ShapeAndGestureRecognizer.isClosedLassoLoop(activeInkPointsPage)) {
             val hitAny = slot.activeStrokes.any {
@@ -2184,18 +2179,17 @@ class NoteCanvasView(
         }
     }
 
-    private fun eraseStrokesUnderScribble(slot: PageSlot, scribblePts: List<PointF>) {
-        if (scribblePts.size < 2) return
+    private fun findStrokesUnderScribble(slot: PageSlot, scribblePts: List<PointF>): List<ActiveStroke> {
+        if (scribblePts.size < 2) return emptyList()
         val bounds = ShapeAndGestureRecognizer.computeBounds(scribblePts)
-        val pad = 16f
-        val toRemove = slot.activeStrokes.filter { active ->
+        val pad = 10f
+        return slot.activeStrokes.filter { active ->
             if (!isSlotLayerEditable(slot, active.layerId)) return@filter false
             val b = active.stroke.shape.computeBoundingBox() ?: return@filter false
             val overlapsBox = b.xMax >= bounds.left - pad && b.xMin <= bounds.right + pad &&
                 b.yMax >= bounds.top - pad && b.yMin <= bounds.bottom + pad
             if (!overlapsBox) return@filter false
-            var hit = false
-            for (i in 1 until scribblePts.size step 2) {
+            for (i in 1 until scribblePts.size) {
                 if (InkGeometryUtils.strokeIntersectsEraser(
                         active.stroke,
                         scribblePts[i - 1].x,
@@ -2205,12 +2199,14 @@ class NoteCanvasView(
                         pad
                     )
                 ) {
-                    hit = true
-                    break
+                    return@filter true
                 }
             }
-            hit
+            false
         }
+    }
+
+    private fun eraseStrokesUnderScribble(slot: PageSlot, toRemove: List<ActiveStroke>) {
         if (toRemove.isNotEmpty()) {
             undoManager.recordBeforeMutation(TaggedPageSnapshot(slot.page.id, captureSlotSnapshot(slot)))
             val ids = toRemove.map { it.id }.toSet()

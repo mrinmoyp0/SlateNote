@@ -100,17 +100,21 @@ object ShapeAndGestureRecognizer {
     }
 
     fun isScribbleEraseGesture(points: List<PointF>): Boolean {
-        if (points.size < 12) return false
+        if (points.size < 14) return false
         val bounds = computeBounds(points)
-        val maxSide = max(bounds.width(), bounds.height()).coerceAtLeast(1f)
+        val w = bounds.width()
+        val h = bounds.height()
+        val maxSide = max(w, h).coerceAtLeast(1f)
+        val diag = hypot(w, h).coerceAtLeast(1f)
         val pathLen = computePathLength(points)
-        if (pathLen < 110f || pathLen / maxSide < 2.6f) return false
+        if (pathLen < 160f || pathLen / maxSide < 3.8f || pathLen / diag < 3.0f) return false
 
-        // Resample sparsely to filter micro-jitter and count sharp direction reversals
+        // Resample sparsely to filter micro-jitter and collect sharp direction reversals
         val resampled = resampleByDistance(points, step = 12f)
         if (resampled.size < 6) return false
 
         var reversals = 0
+        val reversalVertexIndices = mutableListOf(0)
         var prevDx = resampled[1].x - resampled[0].x
         var prevDy = resampled[1].y - resampled[0].y
         var prevLen = hypot(prevDx, prevDy)
@@ -121,8 +125,9 @@ object ShapeAndGestureRecognizer {
             val len = hypot(dx, dy)
             if (prevLen > 4f && len > 4f) {
                 val dot = (prevDx * dx + prevDy * dy) / (prevLen * len)
-                if (dot < -0.30f) {
+                if (dot < -0.58f) {
                     reversals++
+                    reversalVertexIndices.add(i - 1)
                 }
             }
             if (len > 4f) {
@@ -131,8 +136,80 @@ object ShapeAndGestureRecognizer {
                 prevLen = len
             }
         }
-        return reversals >= 3
+        reversalVertexIndices.add(resampled.lastIndex)
+
+        if (reversals < 4) return false
+
+        // Distinguish true back-and-forth scribbling over an area from linear left-to-right
+        // writing (e.g. cursive "minimum" or "mmmm") along the gesture's primary axis.
+        val sweepHoriz = w >= h
+        var overlappingFoldSweeps = 0
+        var prevSpanMin = Float.NaN
+        var prevSpanMax = Float.NaN
+        var prevDir = 0f
+
+        for (k in 1 until reversalVertexIndices.size) {
+            val a = resampled[reversalVertexIndices[k - 1]]
+            val b = resampled[reversalVertexIndices[k]]
+            val legMin: Float
+            val legMax: Float
+            val delta: Float
+            if (sweepHoriz) {
+                legMin = min(a.x, b.x)
+                legMax = max(a.x, b.x)
+                delta = b.x - a.x
+            } else {
+                legMin = min(a.y, b.y)
+                legMax = max(a.y, b.y)
+                delta = b.y - a.y
+            }
+            val legSpan = legMax - legMin
+            if (legSpan >= maxSide * 0.42f) {
+                if (!prevSpanMin.isNaN() && delta * prevDir < 0f) {
+                    val overlap = min(legMax, prevSpanMax) - max(legMin, prevSpanMin)
+                    if (overlap >= maxSide * 0.35f) {
+                        overlappingFoldSweeps++
+                    }
+                }
+                prevSpanMin = legMin
+                prevSpanMax = legMax
+                prevDir = delta
+            }
+        }
+        if (overlappingFoldSweeps >= 3) return true
+
+        return countNonAdjacentIntersections(resampled) >= 2
     }
+
+    private fun countNonAdjacentIntersections(points: List<PointF>): Int {
+        if (points.size < 5) return 0
+        var hits = 0
+        for (i in 0 until points.size - 3) {
+            val a1 = points[i]
+            val a2 = points[i + 1]
+            for (j in i + 2 until points.size - 1) {
+                val b1 = points[j]
+                val b2 = points[j + 1]
+                if (segmentsProperlyIntersect(a1, a2, b1, b2)) {
+                    hits++
+                    if (hits >= 2) return hits
+                }
+            }
+        }
+        return hits
+    }
+
+    private fun segmentsProperlyIntersect(a1: PointF, a2: PointF, b1: PointF, b2: PointF): Boolean {
+        val d1 = cross(a1, a2, b1)
+        val d2 = cross(a1, a2, b2)
+        val d3 = cross(b1, b2, a1)
+        val d4 = cross(b1, b2, a2)
+        return ((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) &&
+            ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f))
+    }
+
+    private fun cross(o: PointF, a: PointF, b: PointF): Float =
+        (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
 
     fun isClosedLassoLoop(points: List<PointF>): Boolean {
         if (points.size < 10) return false

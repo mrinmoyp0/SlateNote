@@ -592,7 +592,7 @@ fun StylusSettingsDialog(
                 )
                 SettingsToggleRow(
                     title = "Scribble to Erase",
-                    subtitle = "Scribble back and forth over strokes with Pen to erase.",
+                    subtitle = "Scribble back and forth over existing strokes with your stylus to erase.",
                     checked = cfg.scribbleToErase,
                     onCheckedChange = { viewModel.setScribbleToErase(it) }
                 )
@@ -615,14 +615,14 @@ fun StylusSettingsDialog(
                     onCheckedChange = { viewModel.setSnapAlignmentGuides(it) }
                 )
                 SettingsToggleRow(
-                    title = "Show Pen Hover Ring",
+                    title = "Show Stylus Hover Ring",
                     subtitle = "Preview the nib and eraser circle while hovering a stylus.",
                     checked = cfg.showHoverCursor,
                     onCheckedChange = { viewModel.setShowHoverCursor(it) }
                 )
 
                 OutlinedButton(onClick = onOpenToolbarCustomizer, modifier = Modifier.fillMaxWidth()) {
-                    Text("Customize Pen Toolbar Tools")
+                    Text("Customize Stylus Toolbar Tools")
                 }
             }
         },

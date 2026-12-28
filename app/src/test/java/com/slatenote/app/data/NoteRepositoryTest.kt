@@ -14,6 +14,7 @@ import com.slatenote.app.model.PageSizePreset
 import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.model.PenStyle
+import com.slatenote.app.model.PenWorkspaceConfig
 import com.slatenote.app.model.PressureSensitivity
 import com.slatenote.app.model.SerializedStroke
 import com.slatenote.app.model.StickerKind
@@ -220,10 +221,25 @@ class NoteRepositoryTest {
         val cfg = reloadedRepo.configFlow.first()
         assertThat(cfg.thicknessPresets).hasSize(5)
         assertThat(cfg.zoomLocked).isTrue()
+        assertThat(cfg.scribbleToErase).isFalse()
         assertThat(cfg.pressureSensitivity).isEqualTo(PressureSensitivity.SOFT)
         assertThat(cfg.stylusButtonClickAction).isEqualTo(StylusButtonAction.CYCLE_THICKNESS)
         assertThat(cfg.stylusButtonDoubleClickAction).isEqualTo(StylusButtonAction.REDO)
         assertThat(cfg.studioThemeId).isEqualTo("editorial-noir")
+
+        // Verify legacy pre-2.4.2 settings.json (with scribbleToErase=true and no configSchemaVersion) resets to false once,
+        // while subsequent manual enabling persists across restarts.
+        val legacyRoot = tempFolder.newFolder("legacy_cfg_migration")
+        java.io.File(legacyRoot, "settings.json").writeText("""{"scribbleToErase":true}""")
+        val migratedRepo = NoteRepository(legacyRoot)
+        migratedRepo.initialize()
+        assertThat(migratedRepo.configFlow.first().scribbleToErase).isFalse()
+
+        migratedRepo.updateWorkspaceConfig { it.copy(scribbleToErase = true) }
+        val optedInRepo = NoteRepository(legacyRoot)
+        optedInRepo.initialize()
+        assertThat(optedInRepo.configFlow.first().scribbleToErase).isTrue()
+        assertThat(PenWorkspaceConfig().scribbleToErase).isFalse()
 
         val previews = repo.loadRecentNotePreviews(limit = 5)
         assertThat(previews).containsKey(textDoc.id)

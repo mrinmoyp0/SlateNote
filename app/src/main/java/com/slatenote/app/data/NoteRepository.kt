@@ -3,6 +3,7 @@ package com.slatenote.app.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.slatenote.app.model.CURRENT_CONFIG_SCHEMA_VERSION
 import com.slatenote.app.model.CoverStyle
 import com.slatenote.app.model.DocumentKind
 import com.slatenote.app.model.FolderItem
@@ -61,7 +62,9 @@ class NoteRepository(
     private val _libraryFlow = MutableStateFlow(LibrarySnapshot())
     val libraryFlow: Flow<LibrarySnapshot> = _libraryFlow.asStateFlow()
 
-    private val _configFlow = MutableStateFlow(PenWorkspaceConfig())
+    private val _configFlow = MutableStateFlow(
+        PenWorkspaceConfig(configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION)
+    )
     val configFlow: Flow<PenWorkspaceConfig> = _configFlow.asStateFlow()
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
@@ -88,10 +91,12 @@ class NoteRepository(
     }
 
     private fun loadConfigLocked(): PenWorkspaceConfig {
-        if (!settingsFile.exists()) return PenWorkspaceConfig()
+        if (!settingsFile.exists()) {
+            return PenWorkspaceConfig(configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION)
+        }
         val parsed = runCatching {
             json.decodeFromString<PenWorkspaceConfig>(settingsFile.readText(Charsets.UTF_8))
-        }.getOrDefault(PenWorkspaceConfig())
+        }.getOrDefault(PenWorkspaceConfig(configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION))
         val upgradedPresets = if (parsed.thicknessPresets.size < 5) {
             PenWorkspaceConfig().thicknessPresets
         } else {
@@ -102,11 +107,18 @@ class NoteRepository(
         } else {
             parsed.highlighterThicknessPresets
         }
-        return parsed.copy(
+        val needsScribbleDefaultMigration = parsed.configSchemaVersion < CURRENT_CONFIG_SCHEMA_VERSION
+        val migrated = parsed.copy(
             thicknessPresets = upgradedPresets,
             highlighterThicknessPresets = upgradedHl,
-            activeThicknessIndex = parsed.activeThicknessIndex.coerceIn(0, upgradedPresets.lastIndex)
+            activeThicknessIndex = parsed.activeThicknessIndex.coerceIn(0, upgradedPresets.lastIndex),
+            scribbleToErase = if (needsScribbleDefaultMigration) false else parsed.scribbleToErase,
+            configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION
         )
+        if (needsScribbleDefaultMigration) {
+            writeTextAtomicLocked(settingsFile, json.encodeToString(migrated))
+        }
+        return migrated
     }
 
     private fun writeTextAtomicLocked(target: File, text: String) {
@@ -137,6 +149,7 @@ class NoteRepository(
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 val next = transform(_configFlow.value)
+                    .copy(configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION)
                 writeTextAtomicLocked(settingsFile, json.encodeToString(next))
                 _configFlow.value = next
             }

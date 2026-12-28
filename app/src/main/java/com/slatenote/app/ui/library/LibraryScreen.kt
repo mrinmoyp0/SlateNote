@@ -696,7 +696,7 @@ private fun VeloCleanTopBar(
                 // Quiet Emerald Stylus Lock Shield
                 val stylusOn = uiState.config.stylusOnlyMode
                 Text(
-                    text = if (stylusOn) "PEN SHIELD" else "TOUCH",
+                    text = if (stylusOn) "STYLUS" else "TOUCH",
                     color = if (stylusOn) Color(0xFF15803D) else theme.mutedText,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,

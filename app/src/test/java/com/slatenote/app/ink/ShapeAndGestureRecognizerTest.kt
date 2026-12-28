@@ -49,7 +49,8 @@ class ShapeAndGestureRecognizerTest {
     }
 
     @Test
-    fun isScribbleEraseGesture_detectsBackAndForthZigZag() {
+    fun isScribbleEraseGesture_detectsScribblesAndIgnoresNormalHandwriting() {
+        // Horizontal back-and-forth zig-zag scribble
         val scribble = mutableListOf<PointF>()
         for (i in 0..10) {
             val x = if (i % 2 == 0) 100f else 220f
@@ -59,8 +60,39 @@ class ShapeAndGestureRecognizerTest {
         }
         assertThat(ShapeAndGestureRecognizer.isScribbleEraseGesture(scribble)).isTrue()
 
+        // Vertical compact scribble over a single character/word
+        val verticalScribble = mutableListOf<PointF>()
+        for (i in 0..8) {
+            val x = 200f + i * 4f
+            val y = if (i % 2 == 0) 100f else 240f
+            verticalScribble.add(PointF(x, y))
+            verticalScribble.add(PointF(x + 2f, (y + 170f) * 0.5f))
+        }
+        assertThat(ShapeAndGestureRecognizer.isScribbleEraseGesture(verticalScribble)).isTrue()
+
+        // Smooth single line
         val smoothLine = (0..15).map { PointF(100f + it * 20f, 100f) }
         assertThat(ShapeAndGestureRecognizer.isScribbleEraseGesture(smoothLine)).isFalse()
+
+        // Connected left-to-right handwriting ("mmmm" / cursive "minimum") must NOT erase
+        val cursiveWord = mutableListOf<PointF>()
+        for (i in 0..9) {
+            val baseX = 100f + i * 22f
+            cursiveWord.add(PointF(baseX, 160f))
+            cursiveWord.add(PointF(baseX + 7f, 130f))
+            cursiveWord.add(PointF(baseX + 14f, 108f))
+            cursiveWord.add(PointF(baseX + 19f, 145f))
+        }
+        assertThat(ShapeAndGestureRecognizer.isScribbleEraseGesture(cursiveWord)).isFalse()
+
+        // Single printed letter 'W' must NOT trigger scribble erase
+        val letterW = listOf(
+            PointF(100f, 100f), PointF(106f, 135f), PointF(112f, 170f),
+            PointF(122f, 142f), PointF(132f, 118f),
+            PointF(142f, 145f), PointF(152f, 170f),
+            PointF(162f, 135f), PointF(170f, 100f)
+        )
+        assertThat(ShapeAndGestureRecognizer.isScribbleEraseGesture(letterW)).isFalse()
     }
 
     @Test

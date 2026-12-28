@@ -5,6 +5,7 @@ import java.util.UUID
 
 const val DEFAULT_LAYER_ID = "layer_default"
 const val WHITEBOARD_CANVAS_SIZE = 12000f
+const val CURRENT_CONFIG_SCHEMA_VERSION = 2
 
 @Serializable
 enum class DocumentKind(val label: String) {
@@ -441,7 +442,7 @@ data class PenWorkspaceConfig(
     val shapeKind: ShapeKind = ShapeKind.LINE,
     val showHoverCursor: Boolean = true,
     val drawAndHoldShapes: Boolean = true,
-    val scribbleToErase: Boolean = true,
+    val scribbleToErase: Boolean = false,
     val circleToLasso: Boolean = true,
     val twoFingerTapUndo: Boolean = true,
     val snapAlignmentGuides: Boolean = true,
@@ -451,6 +452,7 @@ data class PenWorkspaceConfig(
     val rulerAngleDegrees: Float = 0f,
     val tapeColorArgb: Long = 0xFFFDE68AL,
     val studioThemeId: String = "studio-bone",
+    val configSchemaVersion: Int = 0,
     val visibleToolbarTools: List<EditorTool> = listOf(
         EditorTool.PEN,
         EditorTool.HIGHLIGHTER,
