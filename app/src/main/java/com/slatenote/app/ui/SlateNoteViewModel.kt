@@ -49,7 +49,6 @@ import com.slatenote.app.pdf.PdfDocumentController
 import com.slatenote.app.ui.canvas.WhiteboardMinimapState
 import com.slatenote.app.update.AppUpdateManager
 import com.slatenote.app.update.AppUpdateRelease
-import com.slatenote.app.update.InstallLaunchOutcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,10 +65,6 @@ import java.util.UUID
 data class UpdateUiState(
     val isChecking: Boolean = false,
     val availableRelease: AppUpdateRelease? = null,
-    val isDownloading: Boolean = false,
-    val downloadProgress: Float? = null,
-    val downloadedApkFile: File? = null,
-    val needsInstallPermission: Boolean = false,
     val errorMessage: String? = null,
     val lastStatusSummary: String? = null
 )
@@ -131,7 +126,6 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
     private var saveDebounceJob: Job? = null
     private var searchJob: Job? = null
     private var updateCheckJob: Job? = null
-    private var updateDownloadJob: Job? = null
     private var hasCheckedAutoUpdateThisProcess: Boolean = false
     private val dirtyPageIds = mutableSetOf<String>()
 
@@ -1185,102 +1179,23 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun downloadAndInstallUpdate(context: Context) {
-        val state = _uiState.value.updateUiState
-        val release = state.availableRelease ?: return
-        if (state.isDownloading) return
-
-        val readyApk = state.downloadedApkFile?.takeIf { it.exists() }
-        if (readyApk != null) {
-            launchUpdateInstaller(context, readyApk)
-            return
-        }
-
-        if (release.apkDownloadUrl.isNullOrBlank()) {
-            runCatching {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, release.releasePageUrl.toUri())
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-            return
-        }
-
-        updateDownloadJob?.cancel()
-        updateDownloadJob = viewModelScope.launch {
+    fun openUpdateInBrowser(context: Context) {
+        val release = _uiState.value.updateUiState.availableRelease ?: return
+        runCatching {
+            val intent = AppUpdateManager.buildBrowserUpdateIntent(release)
+            context.startActivity(intent)
             _uiState.update {
                 it.copy(
-                    updateUiState = it.updateUiState.copy(
-                        isDownloading = true,
-                        downloadProgress = 0f,
-                        errorMessage = null,
-                        needsInstallPermission = false
+                    updateUiState = UpdateUiState(
+                        lastStatusSummary = "Opened ${release.tagName} in browser"
                     )
                 )
-            }
-            try {
-                val apkFile = AppUpdateManager.downloadApk(
-                    context = context.applicationContext,
-                    release = release,
-                    onProgress = { prog ->
-                        _uiState.update {
-                            it.copy(updateUiState = it.updateUiState.copy(downloadProgress = prog))
-                        }
-                    }
-                )
-                _uiState.update {
-                    it.copy(
-                        updateUiState = it.updateUiState.copy(
-                            isDownloading = false,
-                            downloadProgress = 1f,
-                            downloadedApkFile = apkFile
-                        )
-                    )
-                }
-                launchUpdateInstaller(context, apkFile)
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        updateUiState = it.updateUiState.copy(
-                            isDownloading = false,
-                            downloadProgress = null,
-                            errorMessage = "Download failed: ${e.message ?: "unknown error"}"
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun launchUpdateInstaller(context: Context, apkFile: File) {
-        runCatching {
-            when (AppUpdateManager.launchApkInstallerOrPermission(context, apkFile)) {
-                InstallLaunchOutcome.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
-                    _uiState.update {
-                        it.copy(
-                            updateUiState = it.updateUiState.copy(
-                                needsInstallPermission = true,
-                                errorMessage = null,
-                                lastStatusSummary = "Allow app installs for SlateNote, then tap Install Update."
-                            )
-                        )
-                    }
-                }
-                InstallLaunchOutcome.LAUNCHED_INSTALLER -> {
-                    _uiState.update {
-                        it.copy(
-                            updateUiState = UpdateUiState(
-                                lastStatusSummary = "Installer launched"
-                            )
-                        )
-                    }
-                }
             }
         }.onFailure { e ->
             _uiState.update {
                 it.copy(
                     updateUiState = it.updateUiState.copy(
-                        errorMessage = "Could not open installer: ${e.message ?: "error"}"
+                        errorMessage = "Could not open browser: ${e.message ?: "error"}"
                     )
                 )
             }
@@ -1289,7 +1204,6 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun skipCurrentUpdate() {
         val release = _uiState.value.updateUiState.availableRelease ?: return
-        updateDownloadJob?.cancel()
         val today = LocalDate.now().toString()
         viewModelScope.launch {
             repository.updateWorkspaceConfig { cur ->
@@ -1309,14 +1223,10 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun dismissUpdateDialog() {
-        updateDownloadJob?.cancel()
         _uiState.update {
             it.copy(
                 updateUiState = it.updateUiState.copy(
                     availableRelease = null,
-                    isDownloading = false,
-                    downloadProgress = null,
-                    needsInstallPermission = false,
                     errorMessage = null
                 )
             )

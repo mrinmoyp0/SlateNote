@@ -1,9 +1,6 @@
 package com.slatenote.app.update
 
-import android.content.Context
 import android.content.Intent
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.slatenote.app.model.PenWorkspaceConfig
 import kotlinx.coroutines.Dispatchers
@@ -11,8 +8,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -55,11 +50,6 @@ data class AppUpdateRelease(
     val apkSizeBytes: Long,
     val publishedAt: String
 )
-
-enum class InstallLaunchOutcome {
-    LAUNCHED_INSTALLER,
-    NEEDS_UNKNOWN_SOURCES_PERMISSION
-}
 
 object AppUpdateManager {
 
@@ -182,121 +172,15 @@ object AppUpdateManager {
             }
         }
 
-    suspend fun downloadApk(
-        context: Context,
-        release: AppUpdateRelease,
-        onProgress: (Float?) -> Unit
-    ): File = withContext(Dispatchers.IO) {
-        val url = release.apkDownloadUrl
-            ?: throw IOException("Release ${release.tagName} has no APK download asset.")
-        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // Keep only the latest pending APK in cache so storage never grows across releases
-        updatesDir.listFiles()?.forEach { old ->
-            if (old.isFile) old.delete()
-        }
-        val safeVer = release.normalizedVersion.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
-        val tempFile = File(updatesDir, "SlateNote-$safeVer.apk.tmp")
-        val targetFile = File(updatesDir, "SlateNote-$safeVer.apk")
-
-        val conn = openHttpConnectionWithRedirects(
-            urlString = url,
-            headers = mapOf(
-                "Accept" to "application/octet-stream",
-                "User-Agent" to "SlateNote-Android"
-            ),
-            readTimeoutMs = 45_000
-        )
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IOException("Download failed with HTTP $code")
-            }
-            val expectedLen = conn.contentLengthLong.takeIf { it > 0L }
-                ?: release.apkSizeBytes.takeIf { it > 0L }
-            var totalRead = 0L
-            var lastReportedPct = -1
-
-            conn.inputStream.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read < 0) break
-                        output.write(buf, 0, read)
-                        totalRead += read
-                        if (expectedLen != null && expectedLen > 0L) {
-                            val pct = ((totalRead * 100L) / expectedLen).toInt().coerceIn(0, 100)
-                            if (pct != lastReportedPct) {
-                                lastReportedPct = pct
-                                onProgress((totalRead.toFloat() / expectedLen.toFloat()).coerceIn(0f, 1f))
-                            }
-                        } else if (lastReportedPct == -1) {
-                            lastReportedPct = 0
-                            onProgress(null)
-                        }
-                    }
-                    output.fd.sync()
-                }
-            }
-
-            if (totalRead < 1024L || !hasValidZipHeader(tempFile)) {
-                tempFile.delete()
-                throw IOException("Downloaded file is not a valid Android APK package.")
-            }
-            if (targetFile.exists()) targetFile.delete()
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
-            }
-            targetFile
-        } catch (t: Throwable) {
-            tempFile.delete()
-            throw t
-        } finally {
-            conn.disconnect()
-        }
+    fun resolveBrowserUpdateUrl(release: AppUpdateRelease): String {
+        val directApk = release.apkDownloadUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+        val pageUrl = release.releasePageUrl.takeIf { it.startsWith("https://", ignoreCase = true) }
+        return directApk ?: pageUrl ?: GITHUB_RELEASES_WEB_URL
     }
 
-    fun hasInstallPermission(context: Context): Boolean =
-        context.packageManager.canRequestPackageInstalls()
-
-    fun buildInstallIntent(context: Context, apkFile: File): Intent {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
-
-    fun buildUnknownSourcesSettingsIntent(context: Context): Intent {
-        return Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            "package:${context.packageName}".toUri()
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-
-    fun launchApkInstallerOrPermission(context: Context, apkFile: File): InstallLaunchOutcome {
-        if (!hasInstallPermission(context)) {
-            context.startActivity(buildUnknownSourcesSettingsIntent(context))
-            return InstallLaunchOutcome.NEEDS_UNKNOWN_SOURCES_PERMISSION
-        }
-        context.startActivity(buildInstallIntent(context, apkFile))
-        return InstallLaunchOutcome.LAUNCHED_INSTALLER
-    }
-
-    private fun hasValidZipHeader(file: File): Boolean {
-        if (!file.exists() || file.length() < 4L) return false
-        return runCatching {
-            file.inputStream().use { ins ->
-                val b0 = ins.read()
-                val b1 = ins.read()
-                b0 == 0x50 && b1 == 0x4B // 'PK' zip/APK header
-            }
-        }.getOrDefault(false)
+    fun buildBrowserUpdateIntent(release: AppUpdateRelease): Intent {
+        return Intent(Intent.ACTION_VIEW, resolveBrowserUpdateUrl(release).toUri())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     private fun openHttpConnectionWithRedirects(

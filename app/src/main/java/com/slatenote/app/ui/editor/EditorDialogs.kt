@@ -739,10 +739,9 @@ fun AppUpdateAvailableDialog(
     val upd = uiState.updateUiState
     val release = upd.availableRelease ?: return
     val context = LocalContext.current
-    val readyApk = upd.downloadedApkFile?.exists() == true
 
     AlertDialog(
-        onDismissRequest = { if (!upd.isDownloading) viewModel.dismissUpdateDialog() },
+        onDismissRequest = { viewModel.dismissUpdateDialog() },
         icon = {
             Icon(
                 imageVector = Icons.Default.SystemUpdate,
@@ -789,35 +788,11 @@ fun AppUpdateAvailableDialog(
                     )
                 }
 
-                if (upd.isDownloading) {
-                    val prog = upd.downloadProgress
-                    if (prog != null) {
-                        LinearProgressIndicator(
-                            progress = { prog.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-                        )
-                        Text(
-                            text = "Downloading update... ${(prog * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape))
-                        Text(
-                            text = "Downloading update...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (upd.needsInstallPermission) {
-                    Text(
-                        text = "Permission needed: enable 'Allow from this source' in Android Settings, then tap Install Update.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                Text(
+                    text = "Opens GitHub in your browser so Android handles the download safely.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 upd.errorMessage?.let { err ->
                     Text(
@@ -830,30 +805,22 @@ fun AppUpdateAvailableDialog(
         },
         confirmButton = {
             Button(
-                onClick = { viewModel.downloadAndInstallUpdate(context) },
-                enabled = !upd.isDownloading
+                onClick = { viewModel.openUpdateInBrowser(context) }
             ) {
                 Text(
-                    when {
-                        upd.isDownloading -> "Downloading..."
-                        readyApk -> "Install Update"
-                        release.apkDownloadUrl == null -> "Open GitHub"
-                        else -> "Download & Install"
-                    }
+                    if (release.apkDownloadUrl != null) "Download Update" else "Open GitHub"
                 )
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(
-                    onClick = { viewModel.skipCurrentUpdate() },
-                    enabled = !upd.isDownloading
+                    onClick = { viewModel.skipCurrentUpdate() }
                 ) {
                     Text("Skip")
                 }
                 TextButton(
-                    onClick = { viewModel.dismissUpdateDialog() },
-                    enabled = !upd.isDownloading
+                    onClick = { viewModel.dismissUpdateDialog() }
                 ) {
                     Text("Later")
                 }

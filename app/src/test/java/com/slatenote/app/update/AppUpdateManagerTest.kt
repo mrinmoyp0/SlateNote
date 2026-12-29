@@ -102,4 +102,31 @@ class AppUpdateManagerTest {
         assertThat(AppUpdateManager.shouldAutoCheckOnLaunch(disabledCfg, "2026-12-31")).isFalse()
         assertThat(AppUpdateManager.shouldAutoPromptRelease(release260, "2.5.0", disabledCfg, "2026-12-31")).isFalse()
     }
+
+    @Test
+    fun resolveBrowserUpdateUrl_enforcesHttpsAndFallsBackToReleasePage() {
+        val withApk = AppUpdateRelease(
+            tagName = "v2.5.1",
+            normalizedVersion = "2.5.1",
+            title = "SlateNote v2.5.1",
+            releaseNotes = "",
+            releasePageUrl = "https://github.com/mrinmoyp0/SlateNote/releases/tag/v2.5.1",
+            apkDownloadUrl = "https://github.com/mrinmoyp0/SlateNote/releases/download/v2.5.1/SlateNote.apk",
+            apkAssetName = "SlateNote.apk",
+            apkSizeBytes = 7_400_000L,
+            publishedAt = ""
+        )
+        assertThat(AppUpdateManager.resolveBrowserUpdateUrl(withApk))
+            .isEqualTo("https://github.com/mrinmoyp0/SlateNote/releases/download/v2.5.1/SlateNote.apk")
+
+        val noApk = withApk.copy(apkDownloadUrl = null)
+        assertThat(AppUpdateManager.resolveBrowserUpdateUrl(noApk))
+            .isEqualTo("https://github.com/mrinmoyp0/SlateNote/releases/tag/v2.5.1")
+
+        val insecure = withApk.copy(
+            apkDownloadUrl = "http://evil.example/SlateNote.apk",
+            releasePageUrl = "http://evil.example/page"
+        )
+        assertThat(AppUpdateManager.resolveBrowserUpdateUrl(insecure)).isEqualTo(GITHUB_RELEASES_WEB_URL)
+    }
 }
