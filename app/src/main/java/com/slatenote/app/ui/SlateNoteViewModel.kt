@@ -7,8 +7,10 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.slatenote.app.BuildConfig
 import com.slatenote.app.SlateNoteApp
 import com.slatenote.app.ink.ActiveStroke
 import com.slatenote.app.ink.BrushFactory
@@ -45,16 +47,32 @@ import com.slatenote.app.model.TextDocBlock
 import com.slatenote.app.model.WHITEBOARD_CANVAS_SIZE
 import com.slatenote.app.pdf.PdfDocumentController
 import com.slatenote.app.ui.canvas.WhiteboardMinimapState
+import com.slatenote.app.update.AppUpdateManager
+import com.slatenote.app.update.AppUpdateRelease
+import com.slatenote.app.update.InstallLaunchOutcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.time.LocalDate
 import java.util.UUID
+
+data class UpdateUiState(
+    val isChecking: Boolean = false,
+    val availableRelease: AppUpdateRelease? = null,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float? = null,
+    val downloadedApkFile: File? = null,
+    val needsInstallPermission: Boolean = false,
+    val errorMessage: String? = null,
+    val lastStatusSummary: String? = null
+)
 
 data class StylusTelemetry(
     val pressure: Float = 0f,
@@ -95,6 +113,7 @@ data class SlateNoteUiState(
     val selectedTape: NoteTapeItem? = null,
     val minimapState: WhiteboardMinimapState? = null,
     val stylusTelemetry: StylusTelemetry = StylusTelemetry(),
+    val updateUiState: UpdateUiState = UpdateUiState(),
     val isBusy: Boolean = false,
     val statusMessage: String? = null
 ) {
@@ -111,12 +130,16 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var saveDebounceJob: Job? = null
     private var searchJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var hasCheckedAutoUpdateThisProcess: Boolean = false
     private val dirtyPageIds = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
             repository.initialize()
             _uiState.update { it.copy(isInitialized = true) }
+            maybeAutoCheckForUpdatesOnLaunch()
         }
         viewModelScope.launch {
             repository.libraryFlow.collect { lib ->
@@ -1046,6 +1069,258 @@ class SlateNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setSnapAlignmentGuides(enabled: Boolean) {
         viewModelScope.launch { repository.updateWorkspaceConfig { it.copy(snapAlignmentGuides = enabled) } }
+    }
+
+    // ---- GitHub Auto-Update & Version Settings ----
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { it.copy(autoCheckUpdates = enabled) }
+        }
+    }
+
+    private suspend fun maybeAutoCheckForUpdatesOnLaunch() {
+        if (hasCheckedAutoUpdateThisProcess) return
+        hasCheckedAutoUpdateThisProcess = true
+        val cfg = repository.configFlow.first()
+        val today = LocalDate.now().toString()
+        if (!AppUpdateManager.shouldAutoCheckOnLaunch(cfg, today)) return
+
+        val release = runCatching { AppUpdateManager.fetchLatestRelease() }.getOrNull() ?: return
+        val latestCfg = repository.configFlow.first()
+        val shouldPrompt = AppUpdateManager.shouldAutoPromptRelease(
+            release = release,
+            currentVersion = BuildConfig.VERSION_NAME,
+            config = latestCfg,
+            todayIsoDate = today
+        )
+        repository.updateWorkspaceConfig { cur ->
+            cur.copy(
+                lastUpdateCheckDate = today,
+                lastUpdatePromptDate = if (shouldPrompt) today else cur.lastUpdatePromptDate
+            )
+        }
+        if (shouldPrompt) {
+            _uiState.update {
+                it.copy(
+                    updateUiState = UpdateUiState(
+                        availableRelease = release,
+                        lastStatusSummary = "Update ${release.tagName} available"
+                    )
+                )
+            }
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        if (_uiState.value.updateUiState.isChecking) return
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateUiState = it.updateUiState.copy(
+                        isChecking = true,
+                        errorMessage = null,
+                        lastStatusSummary = "Checking GitHub releases..."
+                    )
+                )
+            }
+            try {
+                val release = AppUpdateManager.fetchLatestRelease()
+                val today = LocalDate.now().toString()
+                if (release == null) {
+                    _uiState.update {
+                        it.copy(
+                            updateUiState = it.updateUiState.copy(
+                                isChecking = false,
+                                lastStatusSummary = "No published GitHub releases found yet."
+                            )
+                        )
+                    }
+                    return@launch
+                }
+                val hasNewer = AppUpdateManager.isRemoteVersionNewer(
+                    remoteRaw = release.normalizedVersion,
+                    currentRaw = BuildConfig.VERSION_NAME
+                )
+                repository.updateWorkspaceConfig { cur ->
+                    cur.copy(
+                        lastUpdateCheckDate = today,
+                        lastUpdatePromptDate = if (hasNewer) today else cur.lastUpdatePromptDate
+                    )
+                }
+                if (hasNewer) {
+                    _uiState.update {
+                        it.copy(
+                            updateUiState = UpdateUiState(
+                                availableRelease = release,
+                                lastStatusSummary = "Update ${release.tagName} available"
+                            )
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = "SlateNote is up to date (v${BuildConfig.VERSION_NAME})",
+                            updateUiState = it.updateUiState.copy(
+                                isChecking = false,
+                                availableRelease = null,
+                                errorMessage = null,
+                                lastStatusSummary = "Up to date (v${BuildConfig.VERSION_NAME})"
+                            )
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        updateUiState = it.updateUiState.copy(
+                            isChecking = false,
+                            errorMessage = "Update check failed: ${e.message ?: "network error"}",
+                            lastStatusSummary = null
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(context: Context) {
+        val state = _uiState.value.updateUiState
+        val release = state.availableRelease ?: return
+        if (state.isDownloading) return
+
+        val readyApk = state.downloadedApkFile?.takeIf { it.exists() }
+        if (readyApk != null) {
+            launchUpdateInstaller(context, readyApk)
+            return
+        }
+
+        if (release.apkDownloadUrl.isNullOrBlank()) {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, release.releasePageUrl.toUri())
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            return
+        }
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateUiState = it.updateUiState.copy(
+                        isDownloading = true,
+                        downloadProgress = 0f,
+                        errorMessage = null,
+                        needsInstallPermission = false
+                    )
+                )
+            }
+            try {
+                val apkFile = AppUpdateManager.downloadApk(
+                    context = context.applicationContext,
+                    release = release,
+                    onProgress = { prog ->
+                        _uiState.update {
+                            it.copy(updateUiState = it.updateUiState.copy(downloadProgress = prog))
+                        }
+                    }
+                )
+                _uiState.update {
+                    it.copy(
+                        updateUiState = it.updateUiState.copy(
+                            isDownloading = false,
+                            downloadProgress = 1f,
+                            downloadedApkFile = apkFile
+                        )
+                    )
+                }
+                launchUpdateInstaller(context, apkFile)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        updateUiState = it.updateUiState.copy(
+                            isDownloading = false,
+                            downloadProgress = null,
+                            errorMessage = "Download failed: ${e.message ?: "unknown error"}"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun launchUpdateInstaller(context: Context, apkFile: File) {
+        runCatching {
+            when (AppUpdateManager.launchApkInstallerOrPermission(context, apkFile)) {
+                InstallLaunchOutcome.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                    _uiState.update {
+                        it.copy(
+                            updateUiState = it.updateUiState.copy(
+                                needsInstallPermission = true,
+                                errorMessage = null,
+                                lastStatusSummary = "Allow app installs for SlateNote, then tap Install Update."
+                            )
+                        )
+                    }
+                }
+                InstallLaunchOutcome.LAUNCHED_INSTALLER -> {
+                    _uiState.update {
+                        it.copy(
+                            updateUiState = UpdateUiState(
+                                lastStatusSummary = "Installer launched"
+                            )
+                        )
+                    }
+                }
+            }
+        }.onFailure { e ->
+            _uiState.update {
+                it.copy(
+                    updateUiState = it.updateUiState.copy(
+                        errorMessage = "Could not open installer: ${e.message ?: "error"}"
+                    )
+                )
+            }
+        }
+    }
+
+    fun skipCurrentUpdate() {
+        val release = _uiState.value.updateUiState.availableRelease ?: return
+        updateDownloadJob?.cancel()
+        val today = LocalDate.now().toString()
+        viewModelScope.launch {
+            repository.updateWorkspaceConfig { cur ->
+                cur.copy(
+                    skippedUpdateVersion = release.normalizedVersion,
+                    lastUpdatePromptDate = today
+                )
+            }
+        }
+        _uiState.update {
+            it.copy(
+                updateUiState = UpdateUiState(
+                    lastStatusSummary = "Skipped ${release.tagName}"
+                )
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        updateDownloadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                updateUiState = it.updateUiState.copy(
+                    availableRelease = null,
+                    isDownloading = false,
+                    downloadProgress = null,
+                    needsInstallPermission = false,
+                    errorMessage = null
+                )
+            )
+        }
     }
 
     fun toggleToolbarToolVisibility(tool: EditorTool) {

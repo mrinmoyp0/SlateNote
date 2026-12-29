@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -100,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.slatenote.app.BuildConfig
 import com.slatenote.app.model.CoverStyle
 import com.slatenote.app.model.DocumentKind
 import com.slatenote.app.model.FolderItem
@@ -113,6 +115,7 @@ import com.slatenote.app.model.PaperColor
 import com.slatenote.app.model.PaperTemplate
 import com.slatenote.app.ui.SlateNoteUiState
 import com.slatenote.app.ui.SlateNoteViewModel
+import com.slatenote.app.ui.editor.AppSettingsAndUpdatesDialog
 import com.slatenote.app.ui.theme.LocalVeloTheme
 import com.slatenote.app.ui.theme.VeloBrandLogoIcon
 import com.slatenote.app.ui.theme.VeloChromeButton
@@ -161,6 +164,7 @@ fun LibraryScreen(
     var moveNotebookTarget by remember { mutableStateOf<NotebookSummary?>(null) }
     var showBatchMoveDialog by remember { mutableStateOf(false) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
+    var showAppSettingsDialog by remember { mutableStateOf(false) }
     var isSelectionMode by remember { mutableStateOf(false) }
 
     val pdfImportLauncher = rememberLauncherForActivityResult(
@@ -307,7 +311,8 @@ fun LibraryScreen(
                     onImportPdf = { showStudioMenu = false; pdfImportLauncher.launch(arrayOf("application/pdf")) },
                     onNewFolder = { showStudioMenu = false; showNewFolderDialog = true },
                     onExportBackup = { showStudioMenu = false; backupExportLauncher.launch("SlateNote_Backup.zip") },
-                    onImportBackup = { showStudioMenu = false; backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+                    onImportBackup = { showStudioMenu = false; backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                    onOpenSettingsAndUpdates = { showStudioMenu = false; showAppSettingsDialog = true }
                 )
 
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -586,6 +591,14 @@ fun LibraryScreen(
             dismissButton = { TextButton(onClick = { confirmEmptyTrash = false }) { Text("Cancel") } }
         )
     }
+
+    if (showAppSettingsDialog) {
+        AppSettingsAndUpdatesDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { showAppSettingsDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -612,7 +625,8 @@ private fun VeloCleanTopBar(
     onImportPdf: () -> Unit,
     onNewFolder: () -> Unit,
     onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
+    onImportBackup: () -> Unit,
+    onOpenSettingsAndUpdates: () -> Unit
 ) {
     val theme = LocalVeloTheme.current
 
@@ -792,6 +806,12 @@ private fun VeloCleanTopBar(
                         text = { Text("Restore Backup (.zip)") },
                         leadingIcon = { Icon(Icons.Default.Unarchive, null) },
                         onClick = onImportBackup
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Settings & Updates (v${BuildConfig.VERSION_NAME})") },
+                        leadingIcon = { Icon(Icons.Default.SystemUpdate, null) },
+                        onClick = onOpenSettingsAndUpdates
                     )
                 }
             }

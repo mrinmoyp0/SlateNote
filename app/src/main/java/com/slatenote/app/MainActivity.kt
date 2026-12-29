@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.slatenote.app.model.DocumentKind
 import com.slatenote.app.ui.SlateNoteViewModel
+import com.slatenote.app.ui.editor.AppUpdateAvailableDialog
 import com.slatenote.app.ui.editor.EditorScreen
 import com.slatenote.app.ui.editor.TextDocumentScreen
 import com.slatenote.app.ui.library.LibraryScreen
@@ -109,6 +110,13 @@ class MainActivity : ComponentActivity() {
                                 .align(Alignment.BottomCenter)
                                 .padding(16.dp)
                         )
+
+                        if (uiState.updateUiState.availableRelease != null) {
+                            AppUpdateAvailableDialog(
+                                uiState = uiState,
+                                viewModel = viewModel
+                            )
+                        }
                     }
                 }
             }

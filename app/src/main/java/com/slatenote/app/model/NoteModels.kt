@@ -452,6 +452,10 @@ data class PenWorkspaceConfig(
     val rulerAngleDegrees: Float = 0f,
     val tapeColorArgb: Long = 0xFFFDE68AL,
     val studioThemeId: String = "studio-bone",
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckDate: String? = null,
+    val lastUpdatePromptDate: String? = null,
+    val skippedUpdateVersion: String? = null,
     val configSchemaVersion: Int = 0,
     val visibleToolbarTools: List<EditorTool> = listOf(
         EditorTool.PEN,

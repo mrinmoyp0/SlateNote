@@ -46,7 +46,9 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -54,6 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -86,12 +89,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import com.slatenote.app.BuildConfig
 import com.slatenote.app.ink.MathExpressionEvaluator
 import com.slatenote.app.model.AudioClipItem
 import com.slatenote.app.model.EditorTool
@@ -624,10 +629,242 @@ fun StylusSettingsDialog(
                 OutlinedButton(onClick = onOpenToolbarCustomizer, modifier = Modifier.fillMaxWidth()) {
                     Text("Customize Stylus Toolbar Tools")
                 }
+
+                HorizontalDivider()
+                AppVersionAndUpdatesSection(uiState = uiState, viewModel = viewModel)
             }
         },
         confirmButton = { Button(onClick = onDismiss) { Text("Done") } }
     )
+}
+
+@Composable
+fun AppSettingsAndUpdatesDialog(
+    uiState: SlateNoteUiState,
+    viewModel: SlateNoteViewModel,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("App Settings & Updates") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SettingsToggleRow(
+                    title = "Stylus-Only Drawing (Palm Rejection)",
+                    subtitle = "Fingers scroll and zoom cleanly; palm touches are ignored while a stylus hovers or writes.",
+                    checked = uiState.config.stylusOnlyMode,
+                    onCheckedChange = { viewModel.toggleStylusOnlyMode() }
+                )
+                HorizontalDivider()
+                AppVersionAndUpdatesSection(uiState = uiState, viewModel = viewModel)
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("Done") } }
+    )
+}
+
+@Composable
+fun AppVersionAndUpdatesSection(
+    uiState: SlateNoteUiState,
+    viewModel: SlateNoteViewModel
+) {
+    val cfg = uiState.config
+    val upd = uiState.updateUiState
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Default.Update, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text("Version & Auto-Update", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        SettingsToggleRow(
+            title = "Auto-Check Daily on Launch",
+            subtitle = "Prompt once a day on first launch when a newer GitHub release is available.",
+            checked = cfg.autoCheckUpdates,
+            onCheckedChange = { viewModel.setAutoCheckUpdates(it) }
+        )
+
+        val statusText = upd.errorMessage ?: upd.lastStatusSummary
+        if (!statusText.isNullOrBlank()) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (upd.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (!cfg.lastUpdateCheckDate.isNullOrBlank()) {
+            Text(
+                text = "Last checked: ${cfg.lastUpdateCheckDate}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        OutlinedButton(
+            onClick = { viewModel.checkForUpdatesManually() },
+            enabled = !upd.isChecking,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (upd.isChecking) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Checking GitHub...")
+            } else {
+                Icon(Icons.Default.SystemUpdate, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Check for Updates")
+            }
+        }
+    }
+}
+
+@Composable
+fun AppUpdateAvailableDialog(
+    uiState: SlateNoteUiState,
+    viewModel: SlateNoteViewModel
+) {
+    val upd = uiState.updateUiState
+    val release = upd.availableRelease ?: return
+    val context = LocalContext.current
+    val readyApk = upd.downloadedApkFile?.exists() == true
+
+    AlertDialog(
+        onDismissRequest = { if (!upd.isDownloading) viewModel.dismissUpdateDialog() },
+        icon = {
+            Icon(
+                imageVector = Icons.Default.SystemUpdate,
+                contentDescription = "App Update",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text("Update Available · ${release.tagName}") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Current: v${BuildConfig.VERSION_NAME}  ->  New: ${release.tagName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (release.apkSizeBytes > 0L) {
+                        Text(
+                            text = formatUpdateApkMb(release.apkSizeBytes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = release.releaseNotes.ifBlank { "A newer SlateNote release is ready on GitHub." },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                if (upd.isDownloading) {
+                    val prog = upd.downloadProgress
+                    if (prog != null) {
+                        LinearProgressIndicator(
+                            progress = { prog.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                        )
+                        Text(
+                            text = "Downloading update... ${(prog * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape))
+                        Text(
+                            text = "Downloading update...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (upd.needsInstallPermission) {
+                    Text(
+                        text = "Permission needed: enable 'Allow from this source' in Android Settings, then tap Install Update.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                upd.errorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { viewModel.downloadAndInstallUpdate(context) },
+                enabled = !upd.isDownloading
+            ) {
+                Text(
+                    when {
+                        upd.isDownloading -> "Downloading..."
+                        readyApk -> "Install Update"
+                        release.apkDownloadUrl == null -> "Open GitHub"
+                        else -> "Download & Install"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = { viewModel.skipCurrentUpdate() },
+                    enabled = !upd.isDownloading
+                ) {
+                    Text("Skip")
+                }
+                TextButton(
+                    onClick = { viewModel.dismissUpdateDialog() },
+                    enabled = !upd.isDownloading
+                ) {
+                    Text("Later")
+                }
+            }
+        }
+    )
+}
+
+private fun formatUpdateApkMb(bytes: Long): String {
+    val tenths = ((bytes * 10L) / (1024L * 1024L)).coerceAtLeast(1L)
+    return "${tenths / 10}.${tenths % 10} MB"
 }
 
 @Composable

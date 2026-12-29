@@ -213,7 +213,11 @@ class NoteRepositoryTest {
                 pressureSensitivity = PressureSensitivity.SOFT,
                 stylusButtonClickAction = StylusButtonAction.CYCLE_THICKNESS,
                 stylusButtonDoubleClickAction = StylusButtonAction.REDO,
-                studioThemeId = "editorial-noir"
+                studioThemeId = "editorial-noir",
+                autoCheckUpdates = false,
+                lastUpdateCheckDate = "2026-12-29",
+                lastUpdatePromptDate = "2026-12-29",
+                skippedUpdateVersion = "2.6.0"
             )
         }
         val reloadedRepo = NoteRepository(root)
@@ -226,6 +230,10 @@ class NoteRepositoryTest {
         assertThat(cfg.stylusButtonClickAction).isEqualTo(StylusButtonAction.CYCLE_THICKNESS)
         assertThat(cfg.stylusButtonDoubleClickAction).isEqualTo(StylusButtonAction.REDO)
         assertThat(cfg.studioThemeId).isEqualTo("editorial-noir")
+        assertThat(cfg.autoCheckUpdates).isFalse()
+        assertThat(cfg.lastUpdateCheckDate).isEqualTo("2026-12-29")
+        assertThat(cfg.lastUpdatePromptDate).isEqualTo("2026-12-29")
+        assertThat(cfg.skippedUpdateVersion).isEqualTo("2.6.0")
 
         // Verify legacy pre-2.4.2 settings.json (with scribbleToErase=true and no configSchemaVersion) resets to false once,
         // while subsequent manual enabling persists across restarts.
